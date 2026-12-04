@@ -1,7 +1,13 @@
 import {expect,it,vi} from 'vitest';
 import * as T from 'three';
 import {FrontBoards} from '../src/frontBoards';
+import {SEED} from '../src/data';
 it('releases both generated board textures on leaving the 3D world',()=>{
  vi.stubGlobal('document',{createElement:()=>({width:0,height:0})});
  try{const scene=new T.Scene();const displays=new FrontBoards(scene);let disposed=0;scene.traverse(o=>{if(o instanceof T.Mesh)(o.material as T.MeshBasicMaterial).map!.addEventListener('dispose',()=>disposed++)});displays.dispose();expect(disposed).toBe(2)}finally{vi.unstubAllGlobals()}
+});
+it('refreshes the board label when only the post type changes',()=>{
+ const contexts:Array<{fillText:ReturnType<typeof vi.fn>}>=[];
+ vi.stubGlobal('document',{createElement:()=>{const context={fillText:vi.fn(),fillRect:vi.fn(),beginPath:vi.fn(),ellipse:vi.fn(),arc:vi.fn(),fill:vi.fn(),stroke:vi.fn(),measureText:(s:string)=>({width:s.length*10})};contexts.push(context);return{getContext:()=>context}}});
+ try{const boards=new FrontBoards(new T.Scene());const post={...SEED.posts.find(p=>p.type==='reading')!};const content={posts:[post],nickname:'나',seconds:0,goalHours:5};boards.update(content);contexts[0].fillText.mockClear();boards.update({...content,posts:[{...post,type:'mission'}]});expect(contexts[0].fillText.mock.calls.some(call=>call[0]==='1주차 · 미션')).toBe(true);boards.dispose()}finally{vi.unstubAllGlobals()}
 });

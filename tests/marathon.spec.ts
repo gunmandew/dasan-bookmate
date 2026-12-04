@@ -9,6 +9,7 @@ test('local marathon uses real weekly time, labels examples, and saves the goal'
  await page.goto('/');await use2D(page);await page.getByRole('button',{name:'독서마라톤',exact:true}).click();
  await expect(page.getByRole('progressbar',{name:'이번 주 독서 목표'})).toHaveAttribute('aria-valuenow','25');await expect(page.getByTestId('marathon-me')).toContainText('01:15:00');
  await expect(page.getByTestId('marathon-ranking').getByText('예시',{exact:true})).toHaveCount(3);await expect(page.getByText('나 · 이 브라우저')).toBeVisible();
+ await expect(page.locator('.marathon-ranking li .marathon-row-progress')).toHaveCount(4);await expect(page.locator('.marathon-ranking li .kori-face')).toHaveCount(4);await expect(page.getByTestId('marathon-ranking').locator('svg')).toHaveCount(0);await expect(page.getByTestId('marathon-me').locator('.marathon-row-fill')).toHaveAttribute('style','width: 25%;');
  await page.getByLabel('이번 주 목표').selectOption('1');await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuenow','100');await expect(page.getByText('이번 주 목표를 완주했어요.')).toBeVisible();
  await page.screenshot({path:'test-results/marathon-desktop.png',animations:'disabled'});await page.setViewportSize({width:390,height:844});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.screenshot({path:'test-results/marathon-mobile.png',animations:'disabled'});
  await page.reload();await use2D(page);await page.getByRole('button',{name:'독서마라톤',exact:true}).click();await expect(page.getByLabel('이번 주 목표')).toHaveValue('1');
