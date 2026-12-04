@@ -1,7 +1,7 @@
 import {describe,it,expect} from 'vitest';
 import {move, canMove, elapsedSeconds, seoulDay, sanitizeCell, parseState, createSession, finishSession, SEATS,secondsOnDay,nearbyStation,STATIONS} from '../src/core';
 describe('movement',()=>{
- it('blocks walls and table interiors but allows the central aisle',()=>{expect(canMove({x:0,z:0})).toBe(true);expect(canMove({x:3.8,z:0})).toBe(false);expect(canMove({x:11,z:0})).toBe(false)});
+ it('blocks walls and table interiors but allows the central aisle',()=>{expect(canMove({x:0,z:0})).toBe(true);expect(canMove({x:3.8,z:0})).toBe(false);expect(canMove({x:12.5,z:0})).toBe(false)});
  it('normalizes diagonal speed and caps delayed frames',()=>{const p=move({x:0,z:6},{x:1,z:1},1/60);expect(Math.hypot(p.x,p.z-6)).toBeCloseTo(3.2/60);expect(move({x:0,z:6},{x:1,z:0},20).x).toBeCloseTo(.16)});
  it('provides 30 distinct seat positions with reachable exits',()=>{expect(new Set(SEATS.map(s=>s.id)).size).toBe(30);for(const s of SEATS)expect(canMove(s.exit)).toBe(true)});
  it('opens spatial interaction only near its station',()=>{expect(nearbyStation({x:0,z:6.3})).toBeNull();expect(nearbyStation({x:6.7,z:2.05})?.id).toBe('guest');expect(nearbyStation({x:6.6,z:5.85})?.id).toBe('records')});

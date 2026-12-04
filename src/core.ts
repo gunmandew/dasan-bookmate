@@ -1,4 +1,10 @@
+import {SITE} from './content';
 export type Point={x:number;z:number};
+export type Orbit={yaw:number;pitch:number};
+export const DEFAULT_ORBIT:Orbit={yaw:Math.atan2(4.7,11.3),pitch:.55};
+export function orbitCamera(orbit:Orbit,dx:number,dy:number):Orbit{return{yaw:orbit.yaw-dx*.006,pitch:Math.min(1.25,Math.max(.25,orbit.pitch+dy*.005))}}
+export function cameraMovement(input:Point,yaw:number):Point{return{x:input.x*Math.cos(yaw)+input.z*Math.sin(yaw),z:-input.x*Math.sin(yaw)+input.z*Math.cos(yaw)}}
+export function cameraPosition(focus:Point,orbit:Orbit){const horizontal=10.5*Math.cos(orbit.pitch);return{x:focus.x+Math.sin(orbit.yaw)*horizontal,y:1+10.5*Math.sin(orbit.pitch),z:focus.z+Math.cos(orbit.yaw)*horizontal}}
 export type Session={id:string;startedAt:number;endedAt:number|null;seconds:number;day:string;lastSeenAt?:number};
 export const TABLES=[-4,4].flatMap(x=>[-4,0,4].map(z=>({x,z})));
 export const SEATS=TABLES.flatMap((t,i)=>[
@@ -7,18 +13,19 @@ export const SEATS=TABLES.flatMap((t,i)=>[
 ]);
 export type Seat=typeof SEATS[number];
 export const STATIONS=[
- {id:'board',label:'공지 · 주차별 게시판',x:6.85,z:-6,approach:{x:6.65,z:-4.85}},
- {id:'guest',label:'방명록',x:7.25,z:2.05,approach:{x:6.45,z:2.05}},
- {id:'records',label:'내 독서 기록',x:6.9,z:6.1,approach:{x:6.1,z:5.85}},
+ {id:'board',label:SITE.menus.board,x:6.85,z:-6,approach:{x:6.65,z:-4.85}},
+ {id:'guest',label:SITE.menus.guest,x:7.25,z:2.05,approach:{x:6.45,z:2.05}},
+ {id:'records',label:SITE.menus.records,x:6.9,z:6.1,approach:{x:6.1,z:5.85}},
 ] as const;
 export type Station=typeof STATIONS[number];
 export function nearbyStation(p:Point):Station|null{return STATIONS.find(s=>Math.hypot(s.approach.x-p.x,s.approach.z-p.z)<1.45)??null}
 export function canMove(p:Point){
- if(Math.abs(p.x)>7.65||p.z< -6.8||p.z>7.1)return false;
+ if(Math.abs(p.x)>12.15||p.z< -6.8||p.z>14.7)return false;
+ if(p.x< -7.8&&p.z<8.45)return false;
  if(TABLES.some(t=>Math.abs(t.x-p.x)<1.78&&Math.abs(t.z-p.z)<1.02))return false;
  if(SEATS.some(s=>Math.hypot(s.x-p.x,s.z-p.z)<.5))return false;
  if(p.z< -5.8&&Math.abs(p.x)<1.8)return false;
- if(STATIONS.filter(s=>s.id!=='board').some(s=>Math.abs(s.x-p.x)<.55&&Math.abs(s.z-p.z)<.45))return false;
+ if(STATIONS.some(s=>Math.abs(s.x-p.x)<.55&&Math.abs(s.z-p.z)<.45))return false;
  return true;
 }
 export function move(p:Point,input:Point,dt:number):Point{
