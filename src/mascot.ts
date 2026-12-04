@@ -12,18 +12,18 @@ export function buildMascot(root:T.Group,fur:T.Material,coat:T.Material){
  const headBase=roundedShape(head,.42,.095);headBase.translate(0,0,-.21);const headDense=new TessellateModifier(.16,5).modify(headBase);headBase.dispose();const positions=headDense.getAttribute('position');
  for(let i=0;i<positions.count;i++){const x=positions.getX(i),y=positions.getY(i),z=positions.getZ(i);const bulge=.12*Math.max(0,1-(x/.9)**2)*Math.max(0,1-((y-1.6)/.7)**2);positions.setZ(i,z+(z>.2?bulge:z<-.2?-bulge:0))}headDense.deleteAttribute('normal');const smoothHead=mergeVertices(headDense);smoothHead.computeVertexNormals();headDense.dispose();mesh(smoothHead,0,0,0);
  const back=ball(0,1.62,-.13,.55);back.scale.set(1.18,.89,.6);
- const jaw=ball(0,1.32,.17,.39,cream);jaw.scale.set(1.42,.65,.48);
+ const jaw=ball(0,1.32,.27,.39,cream);jaw.scale.set(1.42,.65,.48);
  const face=new T.Shape();face.moveTo(-.76,1.68);face.quadraticCurveTo(-.66,1.51,-.55,1.47);face.quadraticCurveTo(0,1.33,.55,1.47);face.quadraticCurveTo(.66,1.51,.76,1.68);face.quadraticCurveTo(.67,1.48,.59,1.28);face.quadraticCurveTo(.50,1.10,0,1.10);face.quadraticCurveTo(-.50,1.10,-.59,1.28);face.quadraticCurveTo(-.67,1.48,-.76,1.68);
- mesh(roundedShape(face,.035,.045),0,0,.275,cream);
+ mesh(roundedShape(face,.035,.045),0,0,.40,cream);
  for(const side of [-1,1]){
-  const cheek=ball(side*.46,1.43,.358,.125,blush);cheek.scale.set(1,1.05,.42);
-  const eye=ball(side*.25,1.64,.327,.052,ink);eye.scale.set(.85,1.05,.5);
-  const brow=mesh(new T.CapsuleGeometry(.014,.075,4,8),side*.25,1.78,.326,ink);brow.rotation.z=side*-1.22;
+  const cheek=ball(side*.46,1.43,.505,.125,blush);cheek.scale.set(1,1.05,.42);
+  const eye=ball(side*.25,1.64,.46,.052,ink);eye.scale.set(.85,1.05,.5);
+  const brow=mesh(new T.CapsuleGeometry(.014,.075,4,8),side*.25,1.78,.455,ink);brow.rotation.z=side*-1.22;
  }
- const mouth=ball(0,1.39,.378,.145,ink);mouth.scale.set(1,.72,.25);
- const tongue=ball(0,1.375,.413,.113,new T.MeshStandardMaterial({color:'#dc8f7c',roughness:.9}));tongue.scale.set(1,.65,.22);
- const smileCurve=new T.CatmullRomCurve3([new T.Vector3(-.145,1.43,.415),new T.Vector3(-.09,1.405,.43),new T.Vector3(0,1.43,.432),new T.Vector3(.09,1.405,.43),new T.Vector3(.145,1.43,.415)]);mesh(new T.TubeGeometry(smileCurve,24,.014,8,false),0,0,0,ink);
- for(const x of [-.085,.085]){const tooth=mesh(new T.ConeGeometry(.025,.058,12),x,1.395,.434,cream);tooth.rotation.z=Math.PI}
+ const mouth=ball(0,1.39,.51,.145,ink);mouth.scale.set(1,.72,.25);
+ const tongue=ball(0,1.375,.545,.113,new T.MeshStandardMaterial({color:'#dc8f7c',roughness:.9}));tongue.scale.set(1,.65,.22);
+ const smileCurve=new T.CatmullRomCurve3([new T.Vector3(-.145,1.43,.547),new T.Vector3(-.09,1.405,.562),new T.Vector3(0,1.43,.564),new T.Vector3(.09,1.405,.562),new T.Vector3(.145,1.43,.547)]);mesh(new T.TubeGeometry(smileCurve,24,.014,8,false),0,0,0,ink);
+ for(const x of [-.085,.085]){const tooth=mesh(new T.ConeGeometry(.025,.058,12),x,1.395,.566,cream);tooth.rotation.z=Math.PI}
  const band=(y:number,r:number,thickness:number,mat:T.Material)=>{const m=mesh(new T.TorusGeometry(r,thickness,8,40),0,y,0,mat);m.rotation.x=Math.PI/2;return m};
  band(1.035,.29,.035,cream);band(1.005,.30,.017,coat);band(.422,.396,.022,cream);band(.465,.409,.014,cream);
  mesh(new T.BoxGeometry(.022,.51,.02),-.035,.72,.404,cream);
@@ -41,3 +41,4 @@ export function buildMascot(root:T.Group,fur:T.Material,coat:T.Material){
  const bookCover=new T.MeshStandardMaterial({color:'#7f3a32',roughness:1});const book=new T.Group();book.position.set(0,.82,.48);for(const side of [-1,1]){const cover=mesh(new T.BoxGeometry(.32,.04,.41),side*.15,-.03,0,bookCover,book);cover.rotation.z=side*.2;const page=mesh(new T.BoxGeometry(.29,.04,.38),side*.15,.005,0,cream,book);page.rotation.z=side*.2}root.add(book);book.visible=false;
  return {book,legs,arms};
 }
+
