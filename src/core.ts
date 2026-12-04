@@ -13,7 +13,8 @@ export const SEATS=TABLES.flatMap((t,i)=>[
 ]);
 export type Seat=typeof SEATS[number];
 export const STATIONS=[
- {id:'board',label:SITE.menus.board,x:6.85,z:-6,approach:{x:6.65,z:-4.85}},
+ {id:'board',label:SITE.menus.board,x:-2.7,z:-7.4,approach:{x:-1.25,z:-6.2}},
+ {id:'marathon',label:SITE.menus.marathon,x:3.0,z:-7.4,approach:{x:1.25,z:-6.2}},
  {id:'guest',label:SITE.menus.guest,x:7.25,z:2.05,approach:{x:6.45,z:2.05}},
  {id:'records',label:SITE.menus.records,x:6.9,z:6.1,approach:{x:6.1,z:5.85}},
 ] as const;
@@ -24,8 +25,7 @@ export function canMove(p:Point){
  if(p.x< -7.8&&p.z<8.45)return false;
  if(TABLES.some(t=>Math.abs(t.x-p.x)<1.78&&Math.abs(t.z-p.z)<1.02))return false;
  if(SEATS.some(s=>Math.hypot(s.x-p.x,s.z-p.z)<.5))return false;
- if(p.z< -5.8&&Math.abs(p.x)<1.8)return false;
- if(STATIONS.some(s=>Math.abs(s.x-p.x)<(s.id==='board'?1.7:.55)&&Math.abs(s.z-p.z)<.45))return false;
+ if(STATIONS.some(s=>Math.abs(s.x-p.x)<(s.id==='board'||s.id==='marathon'?2.8:.55)&&Math.abs(s.z-p.z)<.45))return false;
  return true;
 }
 export function move(p:Point,input:Point,dt:number):Point{

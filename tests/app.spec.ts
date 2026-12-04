@@ -1,4 +1,6 @@
 import {test,expect,type Page} from '@playwright/test';
+import {PerspectiveCamera,Vector3} from 'three';
+import {cameraPosition,DEFAULT_ORBIT} from '../src/core';
 async function use2D(page:Page){await page.getByRole('button',{name:'환경 설정',exact:true}).click();await page.getByLabel('2D 모드').check();await page.keyboard.press('Escape')}
 async function point(page:Page){const text=(await page.getByTestId('position').textContent())!;const [x,z]=text.split(',').map(Number);return{x,z}}
 test('right drag rotates without opening a menu and reset restores movement; no minimap',async({page})=>{
@@ -9,14 +11,23 @@ test('right drag rotates without opening a menu and reset restores movement; no 
 });
 async function walkTo(page:Page,x:number,z:number){
  const angle=Math.atan2(4.7,11.3);let previous='';let stuck=0;
- for(let i=0;i<150;i++){
+ for(let i=0;i<400;i++){
   const p=await point(page);const dx=x-p.x,dz=z-p.z;if(Math.hypot(dx,dz)<.38)return;
   const sx=dx*Math.cos(angle)-dz*Math.sin(angle),sy=dx*Math.sin(angle)+dz*Math.cos(angle);const max=Math.max(Math.abs(sx),Math.abs(sy));
   const keys:string[]=[];if(Math.abs(sx)>max*.42)keys.push(sx>0?'d':'a');if(Math.abs(sy)>max*.42)keys.push(sy>0?'s':'w');
   for(const k of keys)await page.keyboard.down(k);await page.waitForTimeout(100);for(const k of keys)await page.keyboard.up(k);await page.waitForTimeout(100);
   const current=JSON.stringify(await point(page));stuck=current===previous?stuck+1:0;previous=current;if(stuck>8)throw new Error(`Blocked while walking to ${x},${z} at ${current}`);
- }throw new Error(`Did not reach ${x},${z}`);
+ }throw new Error(`Did not reach ${x},${z}; stopped at ${JSON.stringify(await point(page))}`);
 }
+test('front wall boards are reached from the main aisle and open independently',async({page})=>{
+ test.setTimeout(180000);const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.goto('/');await page.locator('canvas').waitFor();await expect(page.getByText('로딩 중…',{exact:true})).toHaveCount(0);
+ await page.waitForTimeout(600);await page.screenshot({path:'test-results/front-wall-entry.png'});
+ await walkTo(page,0,-6.1);await expect(page.getByRole('button',{name:/게시판 열기/})).toBeVisible();await page.screenshot({path:'test-results/front-wall-close.png'});
+ await page.keyboard.press('e');await expect(page.getByRole('dialog',{name:'게시판',exact:true})).toBeVisible();await page.keyboard.press('Escape');
+ await walkTo(page,1.25,-6.2);await expect(page.getByRole('button',{name:/독서마라톤 열기/})).toBeVisible();await page.keyboard.press('e');await expect(page.getByRole('dialog',{name:'독서마라톤',exact:true})).toBeVisible();await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuenow','0');
+ await page.keyboard.press('Escape');await page.waitForTimeout(600);const p=await point(page);const size=page.viewportSize()!;const camera=new PerspectiveCamera(52,size.width/size.height,.1,100);const location=cameraPosition(p,DEFAULT_ORBIT);camera.position.set(location.x,location.y,location.z);camera.lookAt(p.x,1.65,p.z);camera.updateMatrixWorld();const target=new Vector3(3,2.85,-7.26).project(camera);await page.mouse.click((target.x+1)*size.width/2,(1-target.y)*size.height/2);await expect(page.getByRole('dialog',{name:'독서마라톤',exact:true})).toBeVisible();expect(errors).toEqual([]);
+});
 test('full viewport world and physical station interaction',async({page})=>{
  test.setTimeout(180000);await page.goto('/');await page.locator('canvas').waitFor();await page.waitForTimeout(400);
  await expect(page.getByRole('heading',{name:'다산의 서재',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'방명록',exact:true})).toHaveCount(0);await expect(page.getByRole('button',{name:'독서 시작',exact:true})).toHaveCount(0);

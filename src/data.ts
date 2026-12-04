@@ -1,7 +1,8 @@
+import {normalizeGoalHours} from './marathon';
 import {parseState,normalizeBookTitle,validPagesRead,type Session} from './core';
 export type Post={id:string;author:string;owner:string;week:number;type:'notice'|'mission'|'reading';title:string;body:string;createdAt:number};
 export type Guest={id:string;author:string;owner:string;body:string;createdAt:number};
-export type State={version:1;profile:{nickname:string;color:string};posts:Post[];guestbook:Guest[];sessions:Session[];active:Session|null;lastBookTitle?:string};
+export type State={version:1;profile:{nickname:string;color:string};posts:Post[];guestbook:Guest[];sessions:Session[];active:Session|null;lastBookTitle?:string;marathonGoalHours?:number};
 export const STORAGE_KEY='dasan-bookmate-local-v1';
 const sampleTime=Date.UTC(2026,11,4,0);
 export const SEED:State={version:1,profile:{nickname:'책숲지기',color:'#344d81'},sessions:[],active:null,posts:[
@@ -17,7 +18,7 @@ function cleanSession(s:Session):Session{return {...s,bookTitle:normalizeBookTit
 export function loadState():State{
  const fallback=()=>structuredClone(SEED);
  try{const d=parseState(localStorage.getItem(STORAGE_KEY));if(!d)return fallback();
- return {version:1,profile:{nickname:typeof d.profile?.nickname==='string'?d.profile.nickname.slice(0,16):'책숲지기',color:['#344d81','#7c3545','#42624e'].includes(d.profile?.color)?d.profile.color:'#344d81'},posts:d.posts.filter(validPost),guestbook:d.guestbook.filter((g:Guest)=>g&&typeof g.id==='string'&&typeof g.author==='string'&&typeof g.owner==='string'&&typeof g.body==='string'&&Number.isFinite(g.createdAt)),sessions:d.sessions.filter(validSession).filter((s:Session)=>s.endedAt!==null).map(cleanSession),active:validSession(d.active)&&d.active.endedAt===null?cleanSession(d.active):null,lastBookTitle:normalizeBookTitle(d.lastBookTitle)};
+ return {version:1,profile:{nickname:typeof d.profile?.nickname==='string'?d.profile.nickname.slice(0,16):'책숲지기',color:['#344d81','#7c3545','#42624e'].includes(d.profile?.color)?d.profile.color:'#344d81'},posts:d.posts.filter(validPost),guestbook:d.guestbook.filter((g:Guest)=>g&&typeof g.id==='string'&&typeof g.author==='string'&&typeof g.owner==='string'&&typeof g.body==='string'&&Number.isFinite(g.createdAt)),sessions:d.sessions.filter(validSession).filter((s:Session)=>s.endedAt!==null).map(cleanSession),active:validSession(d.active)&&d.active.endedAt===null?cleanSession(d.active):null,lastBookTitle:normalizeBookTitle(d.lastBookTitle),marathonGoalHours:normalizeGoalHours(d.marathonGoalHours)};
  }catch{return fallback()}
 }
 export function persist(state:State){try{localStorage.setItem(STORAGE_KEY,JSON.stringify(state));return true}catch{return false}}

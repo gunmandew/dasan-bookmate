@@ -1,6 +1,6 @@
 // Edit shared labels here. This is source configuration, not an authenticated admin console.
 export const SITE={
  title:'다산의 서재',
- menus:{board:'게시판',guest:'방명록',records:'독서 기록'},
- panels:{board:'게시판',guest:'방명록',records:'독서 기록',profile:'프로필',settings:'설정',help:'조작 방법',seats:'좌석',recover:'진행 중 독서',export:'내보내기'},
+ menus:{board:'게시판',marathon:'독서마라톤',guest:'방명록',records:'독서 기록'},
+ panels:{board:'게시판',marathon:'독서마라톤',guest:'방명록',records:'독서 기록',profile:'프로필',settings:'설정',help:'조작 방법',seats:'좌석',recover:'진행 중 독서',export:'내보내기'},
 } as const;
