@@ -88,8 +88,8 @@ export class LibraryScene{
   const sign=this.textSprite('DASAN  ·  BOOKMATE',true);sign.position.set(0,5.05,-7.2);sign.scale.set(3.5,.5,1);this.scene.add(sign);
   this.plant(7.5,-6.5);this.plant(7.5,6.5);
   // Notice board at the right rear.
-  this.box(6.85,1.3,-6.1,.12,2.5,.12,wood);this.box(6.85,2.6,-6.1,1.55,1.5,.16,edge);this.box(6.85,2.6,-5.99,1.3,1.23,.07,'#415b4e');
-  for(const dx of [-.32,.32])this.box(6.85+dx,2.65,-5.92,.42,.7,.02,'#e5d6b6');
+  this.box(6.85,1.3,-6.1,.12,2.5,.12,wood);this.box(6.85,2.8,-6.1,3.1,2.0,.16,edge);this.box(6.85,2.8,-5.99,2.85,1.73,.07,'#415b4e');
+  for(const dx of [-.88,0,.88])this.box(6.85+dx,2.85,-5.92,.65,1.05,.02,'#e5d6b6');
   for(const x of [-6,-2.9,2.9,6]){
    this.box(x,3.15,-7.15,.11,.65,.1,gold);this.cylinder(x,3.5,-7.12,.16,.2,.39,'#ffd69a');
   }
@@ -104,8 +104,8 @@ export class LibraryScene{
     this.cylinder(.48,1.45,-.05,.035,.035,.42,'#d0ad69',group);
     this.lamp(s.x,1.35,s.z-.48);
    }
-   const label=this.textSprite(s.label,true);label.position.set(s.x,s.id==='board'?3.7:2.65,s.z);label.scale.set(s.id==='board'?3.4:2.35,.43,1);this.scene.add(label);
-   const hit=new T.Mesh(new T.BoxGeometry(s.id==='board'?1.9:1.5,s.id==='board'?3.6:2.5,1.0),new T.MeshBasicMaterial({visible:false}));hit.position.set(s.x,s.id==='board'?1.8:1.25,s.z);hit.userData.station=s;this.scene.add(hit);this.picks.push(hit);
+   const label=this.textSprite(s.label,true);label.position.set(s.x,s.id==='board'?4.15:2.65,s.z);label.scale.set(s.id==='board'?3.4:2.35,.43,1);this.scene.add(label);
+   const hit=new T.Mesh(new T.BoxGeometry(s.id==='board'?3.3:1.5,s.id==='board'?3.9:2.5,1.0),new T.MeshBasicMaterial({visible:false}));hit.position.set(s.x,s.id==='board'?1.8:1.25,s.z);hit.userData.station=s;this.scene.add(hit);this.picks.push(hit);
    const ring=new T.Mesh(new T.RingGeometry(.38,.43,32),new T.MeshBasicMaterial({color:'#d8b779',transparent:true,opacity:.6,side:T.DoubleSide}));ring.rotation.x=-Math.PI/2;ring.position.set(s.approach.x,.15,s.approach.z);this.scene.add(ring);
   }
  }

@@ -13,7 +13,7 @@ export const SEED:State={version:1,profile:{nickname:'책숲지기',color:'#344d
 ],guestbook:[{id:'guest1',owner:'sample',author:'초록책갈피 · 예시',body:'나란히 조용히 읽는 이 시간이 참 좋아요. 오늘도 반가워요.',createdAt:sampleTime}]};
 function validPost(p:unknown):p is Post{if(!p||typeof p!=='object')return false;const v=p as Post;return typeof v.id==='string'&&typeof v.title==='string'&&typeof v.body==='string'&&typeof v.author==='string'&&typeof v.owner==='string'&&Number.isFinite(v.createdAt)&&[0,1,2,3].includes(v.week)&&['notice','mission','reading'].includes(v.type)}
 function validSession(s:unknown):s is Session{if(!s||typeof s!=='object')return false;const v=s as Session;return typeof v.id==='string'&&Number.isFinite(v.startedAt)&&v.startedAt>0&&(v.endedAt===null||Number.isFinite(v.endedAt))&&Number.isFinite(v.seconds)&&v.seconds>=0&&typeof v.day==='string'}
-function cleanSession(s:Session):Session{return {...s,bookTitle:normalizeBookTitle(s.bookTitle),pagesRead:validPagesRead(s.pagesRead)?s.pagesRead:undefined,lastSeenAt:Number.isFinite(s.lastSeenAt)?s.lastSeenAt:undefined}}
+function cleanSession(s:Session):Session{return {...s,bookTitle:normalizeBookTitle(s.bookTitle),pagesRead:validPagesRead(s.pagesRead)?s.pagesRead:undefined,pageReached:validPagesRead(s.pageReached)?s.pageReached:undefined,lastSeenAt:Number.isFinite(s.lastSeenAt)?s.lastSeenAt:undefined}}
 export function loadState():State{
  const fallback=()=>structuredClone(SEED);
  try{const d=parseState(localStorage.getItem(STORAGE_KEY));if(!d)return fallback();
