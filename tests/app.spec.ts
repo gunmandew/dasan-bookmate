@@ -2,9 +2,9 @@ import {test,expect,type Page} from '@playwright/test';
 async function use2D(page:Page){await page.getByRole('button',{name:'환경 설정',exact:true}).click();await page.getByLabel('2D 모드').check();await page.keyboard.press('Escape')}
 async function point(page:Page){const text=(await page.getByTestId('position').textContent())!;const [x,z]=text.split(',').map(Number);return{x,z}}
 test('right drag rotates without opening a menu and reset restores movement; no minimap',async({page})=>{
- await page.goto('/');await page.locator('canvas').waitFor();await page.waitForTimeout(700);await expect(page.getByRole('complementary',{name:'서재 안내도'})).toHaveCount(0);
+ await page.goto('/');await page.locator('canvas').waitFor();await expect(page.getByText('로딩 중…',{exact:true})).toHaveCount(0);await expect(page.getByRole('complementary',{name:'서재 안내도'})).toHaveCount(0);
  const before=await page.screenshot();await page.mouse.move(600,350);await page.mouse.down({button:'right'});await page.mouse.move(790,430,{steps:12});await page.mouse.up({button:'right'});await page.waitForTimeout(500);const after=await page.screenshot();expect(before.some((value:number,index:number)=>value!==after[index])).toBe(true);await expect(page.getByRole('dialog')).toHaveCount(0);
- await page.keyboard.down('w');await page.waitForTimeout(550);await page.keyboard.up('w');await page.waitForTimeout(180);expect((await point(page)).x).toBeGreaterThan(.1);await page.getByRole('button',{name:'시점 초기화'}).click();
+ await page.keyboard.down('w');try{await expect.poll(async()=>(await point(page)).x).toBeGreaterThan(.1)}finally{await page.keyboard.up('w')}await page.getByRole('button',{name:'시점 초기화'}).click();
  await page.getByRole('button',{name:'도움 메뉴'}).click();await expect(page.getByText('혼자는 아닌 공간.',{exact:false})).toHaveCount(0);
 });
 async function walkTo(page:Page,x:number,z:number){
@@ -26,8 +26,8 @@ test('full viewport world and physical station interaction',async({page})=>{
 });
 test('local timer recovery and board CRUD through accessible 2D mode',async({page})=>{
  await page.goto('/');await use2D(page);await page.getByRole('button',{name:'자리 선택',exact:true}).click();await page.getByRole('button',{name:'좌석 1-1',exact:true}).click();
- await expect(page.getByText('1-1번 자리에서 쉬고 있어요')).toBeVisible();await page.getByRole('button',{name:'독서 시작',exact:true}).click();await page.waitForTimeout(1200);await page.reload();
- await expect(page.getByRole('dialog')).toContainText('진행 중 독서');await page.getByRole('button',{name:'이어 읽기',exact:true}).click();await page.getByRole('button',{name:'독서 종료',exact:true}).click();await use2D(page);
+ await expect(page.getByText('1-1번 자리에서 쉬고 있어요')).toBeVisible();await page.getByRole('button',{name:'독서 시작',exact:true}).click();await page.getByRole('button',{name:'독서 시작하기',exact:true}).click();await page.waitForTimeout(1200);await page.reload();
+ await expect(page.getByRole('dialog')).toContainText('진행 중 독서');await page.getByRole('button',{name:'이어 읽기',exact:true}).click();await page.getByRole('button',{name:'독서 종료',exact:true}).click();await page.getByRole('button',{name:'독서 기록 저장',exact:true}).click();await use2D(page);
  await page.getByRole('button',{name:'독서 기록',exact:true}).click();await expect(page.getByTestId('session-record')).toHaveCount(1);await page.keyboard.press('Escape');
  await page.getByRole('button',{name:'게시판',exact:true}).click();await page.getByRole('button',{name:'1주차',exact:true}).click();await page.getByRole('button',{name:'기록 남기기'}).click();await page.getByLabel('제목').fill('나의 첫 독서');await page.getByLabel('내용').fill('오늘 마음에 남은 문장을 기록합니다.');await page.getByRole('button',{name:'저장하기',exact:true}).click();await expect(page.getByText('나의 첫 독서',{exact:true})).toBeVisible();
  await page.getByRole('button',{name:'수정 나의 첫 독서'}).click();await page.getByLabel('제목').fill('수정한 독서');await page.getByRole('button',{name:'저장하기',exact:true}).click();await page.reload();await use2D(page);await page.getByRole('button',{name:'게시판',exact:true}).click();await page.getByRole('button',{name:'1주차',exact:true}).click();await expect(page.getByText('수정한 독서',{exact:true})).toBeVisible();await page.getByRole('button',{name:'삭제 수정한 독서'}).click();await expect(page.getByText('수정한 독서',{exact:true})).toHaveCount(0);
@@ -39,10 +39,39 @@ test('mobile touch movement, guestbook and fixed mascot coat preference',async({
 });
 test('active duplicate tab does not trap focus; corrupt storage recovers',async({page,context})=>{
  await page.goto('/');await use2D(page);await page.getByRole('button',{name:'자리 선택',exact:true}).click();await page.getByRole('button',{name:'좌석 1-1',exact:true}).click();await page.getByRole('button',{name:'독서 시작',exact:true}).click();
- const other=await context.newPage();await other.goto('/');await expect(other.getByRole('dialog',{name:'다중 탭 이용 안내'})).toBeVisible();await expect(other.getByRole('button',{name:'다시 확인하기'})).toBeFocused();await expect(other.getByRole('dialog')).toHaveCount(1);await other.close();
- await page.getByRole('button',{name:'독서 종료',exact:true}).click();await page.evaluate(()=>localStorage.setItem('dasan-bookmate-local-v1','{invalid'));await page.reload();await expect(page.getByRole('heading',{name:'다산의 서재',exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'독서 시작하기',exact:true}).click(); const other=await context.newPage();await other.goto('/');await expect(other.getByRole('dialog',{name:'다중 탭 이용 안내'})).toBeVisible();await expect(other.getByRole('button',{name:'다시 확인하기'})).toBeFocused();await expect(other.getByRole('dialog')).toHaveCount(1);await other.close();
+ await page.getByRole('button',{name:'독서 종료',exact:true}).click();await page.getByRole('button',{name:'독서 기록 저장',exact:true}).click();await page.evaluate(()=>localStorage.setItem('dasan-bookmate-local-v1','{invalid'));await page.reload();await expect(page.getByRole('heading',{name:'다산의 서재',exact:true})).toBeVisible();
 });
 test('A4 print popup and XLSX download',async({page})=>{
  await page.goto('/');await use2D(page);await page.getByRole('button',{name:'독서 기록',exact:true}).click();await page.getByRole('button',{name:'PDF / XLSX 내보내기'}).click();const popupPromise=page.waitForEvent('popup');await page.getByRole('button',{name:'A4 인쇄 화면 열기'}).click();const popup=await popupPromise;await expect(popup.getByRole('heading',{name:'함께 읽은 시간의 기록'})).toBeVisible();await popup.pdf({path:'test-results/local-report.pdf',format:'A4',printBackground:true});await popup.close();
  const downloadPromise=page.waitForEvent('download');await page.getByRole('button',{name:'전체 로컬 데이터 XLSX 저장'}).click();const download=await downloadPromise;expect(download.suggestedFilename()).toMatch(/\.xlsx$/);await download.saveAs('test-results/local-records.xlsx');
+});
+
+test('optional book and pages flow freezes end time, resumes on cancel, survives reload and stands after save',async({page})=>{
+ await page.clock.install();await page.goto('/');await use2D(page);await page.getByRole('button',{name:'자리 선택',exact:true}).click();await page.getByRole('button',{name:'좌석 1-1',exact:true}).click();
+ await page.getByRole('button',{name:'독서 시작',exact:true}).click();await page.getByLabel('책 제목 (선택)').fill('작은 책 <숲>');await page.clock.fastForward(10000);
+ expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('dasan-bookmate-local-v1')!).active)).toBeNull();await page.getByRole('button',{name:'독서 시작하기',exact:true}).click();
+ await page.clock.fastForward(2000);await page.getByRole('button',{name:'독서 종료',exact:true}).click();await page.clock.fastForward(10000);await page.getByRole('button',{name:'계속 읽기',exact:true}).click();await page.clock.fastForward(1000);
+ await page.keyboard.press('e');await expect(page.getByRole('dialog',{name:'독서 마무리'})).toBeVisible();await page.getByLabel('읽은 쪽수 (선택)').fill('-1');await page.getByRole('button',{name:'독서 기록 저장',exact:true}).click();await expect(page.getByRole('alert')).toContainText('0 이상의 정수');
+ await page.getByLabel('읽은 쪽수 (선택)').fill('0');await page.clock.fastForward(10000);await page.getByRole('button',{name:'독서 기록 저장',exact:true}).click();
+ const session=await page.evaluate(()=>JSON.parse(localStorage.getItem('dasan-bookmate-local-v1')!).sessions[0]);expect(session.bookTitle).toBe('작은 책 <숲>');expect(session.pagesRead).toBe(0);expect(session.seconds).toBeGreaterThanOrEqual(13);expect(session.seconds).toBeLessThan(15);await expect(page.getByRole('region',{name:'착석 독서'})).toHaveCount(0);
+ await page.getByRole('button',{name:'독서 기록',exact:true}).click();await expect(page.getByTestId('session-record')).toContainText('작은 책 <숲>');await expect(page.getByTestId('session-record')).toContainText('0쪽');await page.keyboard.press('Escape');
+ await page.getByRole('button',{name:'자리 선택',exact:true}).click();await page.getByRole('button',{name:'좌석 1-1',exact:true}).click();await page.getByRole('button',{name:'독서 시작',exact:true}).click();await expect(page.getByLabel('책 제목 (선택)')).toHaveValue('작은 책 <숲>');await page.getByRole('button',{name:'독서 시작하기',exact:true}).click();await page.reload();
+ await expect(page.getByRole('dialog',{name:'진행 중 독서'})).toContainText('작은 책 <숲>');await page.getByRole('button',{name:'이어 읽기',exact:true}).click();await page.getByRole('button',{name:'독서 종료',exact:true}).click();await expect(page.getByLabel('책 제목 (선택)')).toHaveValue('작은 책 <숲>');await page.getByRole('button',{name:'독서 기록 저장',exact:true}).click();
+ const data=await page.evaluate(()=>JSON.parse(localStorage.getItem('dasan-bookmate-local-v1')!));expect(data.sessions).toHaveLength(2);expect(data.sessions[0].pagesRead).toBeUndefined();
+});
+
+test('blank book and unknown pages remain optional, end can add a forgotten book title',async({page})=>{
+ await page.goto('/');await use2D(page);await page.getByRole('button',{name:'자리 선택',exact:true}).click();await page.getByRole('button',{name:'좌석 1-1',exact:true}).click();await page.getByRole('button',{name:'독서 시작',exact:true}).click();await page.keyboard.press('Escape');expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('dasan-bookmate-local-v1')!).active)).toBeNull();
+ await page.getByRole('button',{name:'독서 시작',exact:true}).click();await page.getByRole('button',{name:'독서 시작하기',exact:true}).click();await page.getByRole('button',{name:'독서 종료',exact:true}).click();await page.keyboard.press('Escape');await expect(page.getByRole('button',{name:'독서 종료',exact:true})).toBeVisible();await page.getByRole('button',{name:'일어나기',exact:false}).click();await page.getByLabel('책 제목 (선택)').fill('뒤늦게 적은 책');await page.getByRole('button',{name:'독서 기록 저장',exact:true}).click();
+ const session=await page.evaluate(()=>JSON.parse(localStorage.getItem('dasan-bookmate-local-v1')!).sessions[0]);expect(session.bookTitle).toBe('뒤늦게 적은 책');expect(session.pagesRead).toBeUndefined();
+});
+
+test('recovery end collects pages at the last checkpoint and cancel returns to recovery',async({page})=>{
+ const startedAt=Date.UTC(2026,11,1,0);const lastSeenAt=startedAt+60000;
+ await page.addInitScript(({startedAt,lastSeenAt})=>localStorage.setItem('dasan-bookmate-local-v1',JSON.stringify({version:1,profile:{nickname:'책숲지기',color:'#344d81'},posts:[],guestbook:[],sessions:[],active:{id:'recovery-book',startedAt,endedAt:null,seconds:0,day:'2026-12-01',lastSeenAt,bookTitle:'복구한 책'}})),{startedAt,lastSeenAt});
+ await page.goto('/');await page.getByRole('button',{name:'마지막 확인 시각에 종료',exact:true}).click();await expect(page.getByRole('dialog')).toHaveCount(1);await expect(page.getByRole('dialog',{name:'독서 마무리'})).toBeVisible();await expect(page.getByLabel('책 제목 (선택)')).toHaveValue('복구한 책');
+ await page.keyboard.press('Escape');await expect(page.getByRole('dialog',{name:'진행 중 독서'})).toBeVisible();await expect(page.getByRole('dialog')).toHaveCount(1);let data=await page.evaluate(()=>JSON.parse(localStorage.getItem('dasan-bookmate-local-v1')!));expect(data.sessions).toHaveLength(0);expect(data.active.lastSeenAt).toBe(lastSeenAt);
+ await page.getByRole('button',{name:'마지막 확인 시각에 종료',exact:true}).click();await page.getByRole('button',{name:'복구로 돌아가기',exact:true}).click();await expect(page.getByRole('dialog',{name:'진행 중 독서'})).toBeVisible();await page.getByRole('button',{name:'마지막 확인 시각에 종료',exact:true}).click();await page.getByLabel('읽은 쪽수 (선택)').fill('12');await page.getByLabel('책 제목 (선택)').fill('복구한 책 수정');await page.getByRole('button',{name:'독서 기록 저장',exact:true}).click();await expect(page.getByRole('dialog')).toHaveCount(0);
+ data=await page.evaluate(()=>JSON.parse(localStorage.getItem('dasan-bookmate-local-v1')!));expect(data.active).toBeNull();expect(data.sessions).toHaveLength(1);expect(data.sessions[0]).toMatchObject({endedAt:lastSeenAt,seconds:60,bookTitle:'복구한 책 수정',pagesRead:12});
 });

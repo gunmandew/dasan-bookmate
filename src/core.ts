@@ -5,7 +5,7 @@ export const DEFAULT_ORBIT:Orbit={yaw:Math.atan2(4.7,11.3),pitch:.55};
 export function orbitCamera(orbit:Orbit,dx:number,dy:number):Orbit{return{yaw:orbit.yaw-dx*.006,pitch:Math.min(1.25,Math.max(.25,orbit.pitch+dy*.005))}}
 export function cameraMovement(input:Point,yaw:number):Point{return{x:input.x*Math.cos(yaw)+input.z*Math.sin(yaw),z:-input.x*Math.sin(yaw)+input.z*Math.cos(yaw)}}
 export function cameraPosition(focus:Point,orbit:Orbit){const horizontal=10.5*Math.cos(orbit.pitch);return{x:focus.x+Math.sin(orbit.yaw)*horizontal,y:1+10.5*Math.sin(orbit.pitch),z:focus.z+Math.cos(orbit.yaw)*horizontal}}
-export type Session={id:string;startedAt:number;endedAt:number|null;seconds:number;day:string;lastSeenAt?:number};
+export type Session={id:string;startedAt:number;endedAt:number|null;seconds:number;day:string;lastSeenAt?:number;bookTitle?:string;pagesRead?:number};
 export const TABLES=[-4,4].flatMap(x=>[-4,0,4].map(z=>({x,z})));
 export const SEATS=TABLES.flatMap((t,i)=>[
  ...[-.72,.72].flatMap((dx,j)=>[-1,1].map((side,k)=>({id:`${i+1}-${j*2+k+1}`,x:t.x+dx,z:t.z+side*1.32,rotation:side<0?0:Math.PI,exit:{x:t.x+dx,z:t.z+side*1.95}}))),
@@ -37,8 +37,11 @@ export function move(p:Point,input:Point,dt:number):Point{
 export const elapsedSeconds=(start:number,now=Date.now())=>Math.max(0,Math.floor((now-start)/1000));
 export function seoulDay(time=Date.now()){return new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(time)}
 export function secondsOnDay(start:number,end:number,day:string){const midnight=Date.parse(`${day}T00:00:00+09:00`);return Math.max(0,Math.floor((Math.min(end,midnight+86400000)-Math.max(start,midnight))/1000))}
-export const createSession=(now=Date.now(),id:string=crypto.randomUUID()):Session=>({id,startedAt:now,endedAt:null,seconds:0,day:seoulDay(now),lastSeenAt:now});
-export const finishSession=(s:Session,now=Date.now()):Session|null=>s.endedAt!==null?null:{...s,endedAt:now,seconds:elapsedSeconds(s.startedAt,now)};
+export const normalizeBookTitle=(value:unknown)=>typeof value==='string'?value.trim().slice(0,200)||undefined:undefined;
+export const validPagesRead=(value:unknown):value is number=>typeof value==='number'&&Number.isSafeInteger(value)&&value>=0;
+export function parsePagesRead(value:string):number|undefined|null{const text=value.trim();if(!text)return undefined;return /^\d+$/.test(text)&&validPagesRead(Number(text))?Number(text):null}
+export const createSession=(now=Date.now(),id:string=crypto.randomUUID(),bookTitle?:string):Session=>({id,startedAt:now,endedAt:null,seconds:0,day:seoulDay(now),lastSeenAt:now,bookTitle:normalizeBookTitle(bookTitle)});
+export const finishSession=(s:Session,now=Date.now(),metadata:Pick<Session,'bookTitle'|'pagesRead'>={}):Session|null=>s.endedAt!==null?null:{...s,...metadata,endedAt:now,seconds:elapsedSeconds(s.startedAt,now)};
 export const sanitizeCell=(v:string)=>/^\s*[=+\-@\t\r]/.test(v)?`'${v}`:v;
 export function parseState(raw:string|null){try{const d=JSON.parse(raw||'null');if(!d||d.version!==1||!Array.isArray(d.posts)||!Array.isArray(d.guestbook)||!Array.isArray(d.sessions))return null;return d}catch{return null}}
 export function clock(seconds:number){const s=Math.max(0,Math.floor(seconds));return [Math.floor(s/3600),Math.floor(s/60)%60,s%60].map(n=>String(n).padStart(2,'0')).join(':')}
