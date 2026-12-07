@@ -1,0 +1,10 @@
+Fireplace — True_Killian
+Source: https://freesound.org/people/True_Killian/sounds/760474/
+Audio source: https://cdn.freesound.org/previews/760/760474_16395865-hq.mp3
+License: Creative Commons Zero 1.0 (CC0)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+This project's fireplace.wav is a 20-second excerpt, mixed to mono,
+resampled to 16 kHz PCM WAV and low-pass filtered. Playback crossfades
+the loop seam and softens loud cracks. No YouTube audio was copied.
+Retrieved 2026-12-07. Attribution is provided voluntarily under CC0.

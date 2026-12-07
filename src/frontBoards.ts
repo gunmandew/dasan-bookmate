@@ -2,8 +2,9 @@ import * as T from 'three';
 import type {Post} from './data';
 import {marathonRanking,normalizeGoalHours} from './marathon';
 import {clock} from './core';
+import type {SiteSettings} from './operator';
 
-export type FrontBoardContent={posts:Post[];nickname:string;seconds:number;goalHours:number};
+export type FrontBoardContent={posts:Post[];nickname:string;seconds:number;goalHours:number;site?:SiteSettings;cohortTitle?:string};
 function lines(c:CanvasRenderingContext2D,text:string,x:number,y:number,width:number,lineHeight:number,max=2){
  let line='',row=0;for(const char of text.replace(/\s+/g,' ')){if(c.measureText(line+char).width>width){c.fillText(row===max-1?line.slice(0,-1)+'…':line,x,y+row*lineHeight);line='';row++;if(row>=max)return}line+=char}if(line)c.fillText(line,x,y+row*lineHeight);
 }
@@ -12,9 +13,9 @@ export class FrontBoards{
  constructor(scene:T.Scene){for(const x of [-2.7,3]){const canvas=document.createElement('canvas');canvas.width=1600;canvas.height=960;const texture=new T.CanvasTexture(canvas);texture.colorSpace=T.SRGBColorSpace;texture.anisotropy=4;
  const plane=new T.Mesh(new T.PlaneGeometry(5.25,3.15),new T.MeshBasicMaterial({map:texture,toneMapped:false}));plane.position.set(x,2.85,-7.26);scene.add(plane);this.surfaces.push({canvas,texture})}}
  update(content:FrontBoardContent){
- const keys=[JSON.stringify(content.posts.map(p=>[p.id,p.title,p.body,p.week,p.type,p.createdAt])),JSON.stringify([content.nickname,content.seconds,content.goalHours])];
+ const keys=[JSON.stringify([content.posts.map(p=>[p.id,p.title,p.body,p.week,p.type,p.createdAt]),content.site?.menus.board,content.cohortTitle]),JSON.stringify([content.nickname,content.seconds,content.goalHours,content.site?.menus.marathon])];
  this.surfaces.forEach(({canvas,texture},i)=>{if(keys[i]===this.keys[i])return;this.keys[i]=keys[i];const c=canvas.getContext('2d')!;c.fillStyle=i?'#e9dfc3':'#3c5245';c.fillRect(0,0,1600,960);
- c.fillStyle=i?'#4a5843':'#e7d9b5';c.font='24px "Malgun Gothic",sans-serif';c.fillText(i?'READING MARATHON':'DASAN BOOKMATE',80,75);c.font='bold 66px "Malgun Gothic",sans-serif';c.fillText(i?'독서마라톤':'게시판',80,165);
+ c.fillStyle=i?'#4a5843':'#e7d9b5';c.font='24px "Malgun Gothic",sans-serif';lines(c,i?'READING MARATHON':content.cohortTitle||'DASAN BOOKMATE',80,75,1440,28,1);c.font='bold 66px "Malgun Gothic",sans-serif';lines(c,i?content.site?.menus.marathon||'독서마라톤':content.site?.menus.board||'게시판',80,165,1440,70,1);
  if(!i){
  const posts=[...content.posts.filter(p=>p.type==='notice'),...content.posts.filter(p=>p.type!=='notice').sort((a,b)=>b.createdAt-a.createdAt)].slice(0,3);
  if(!posts.length){c.fillStyle='#eadcbb';c.font='36px "Malgun Gothic",sans-serif';c.fillText('아직 게시글이 없어요.',80,350)}
