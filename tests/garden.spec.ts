@@ -14,7 +14,7 @@ test('Space opens start once, page locations calculate progress, grass survives 
  await expect(page.getByRole('region',{name:'개인 독서 잔디'}).locator('button')).toHaveCount(112);await expect(page.locator('.garden-grid button:not([data-level="0"])')).toHaveCount(1);
  await page.screenshot({animations:'disabled',path:'test-results/garden-desktop.png'});await page.setViewportSize({width:390,height:844});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.screenshot({animations:'disabled',path:'test-results/garden-mobile.png'});
  await page.keyboard.press('Escape');await page.setViewportSize({width:1440,height:1000});await page.getByRole('button',{name:'게시판',exact:true}).click();expect((await page.getByRole('dialog').boundingBox())!.width).toBeGreaterThan(1000);await page.screenshot({animations:'disabled',path:'test-results/board-large.png'});
- await page.reload();const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('dasan-bookmate-local-v1')!));expect(saved.sessions[0]).toMatchObject({pageReached:112,pagesRead:28});expect(saved.sessions[1].pagesRead).toBeUndefined();
+ await page.reload();const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('dasan-bookmate-local-v1:student:00000')!));expect(saved.sessions[0]).toMatchObject({pageReached:112,pagesRead:28});expect(saved.sessions[1].pagesRead).toBeUndefined();
 });
 test('Space also opens start while seated inside the 3D world',async({page})=>{
  await page.goto('/');await expect(page.getByRole('dialog')).toHaveCount(0);

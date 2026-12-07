@@ -1,7 +1,8 @@
+import {enterLocalDemo} from './demo-entry.mjs';
 import {chromium} from '@playwright/test';
 import ExcelJS from 'exceljs';
 const browser=await chromium.launch({headless:true,args:['--use-angle=swiftshader','--enable-webgl','--ignore-gpu-blocklist']});const page=await browser.newPage({viewport:{width:1440,height:1000}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
-await page.goto(process.env.BOOKMATE_URL||'https://gunmandew.github.io/dasan-bookmate/');await page.locator('canvas').waitFor();await page.getByRole('button',{name:'시점 초기화'}).waitFor();await page.getByText('로딩 중…',{exact:true}).waitFor({state:'hidden'});await page.waitForTimeout(1000);
+await page.goto(process.env.BOOKMATE_URL||'https://gunmandew.github.io/dasan-bookmate/');await enterLocalDemo(page);await page.locator('canvas').waitFor();await page.getByRole('button',{name:'시점 초기화'}).waitFor();await page.getByText('로딩 중…',{exact:true}).waitFor({state:'hidden'});await page.waitForTimeout(1000);
 if(await page.getByRole('complementary',{name:'서재 안내도'}).count())throw new Error('Minimap still present');
 await page.mouse.move(600,350);await page.mouse.down({button:'right'});await page.mouse.move(790,420,{steps:12});await page.mouse.up({button:'right'});await page.waitForTimeout(1500);await page.keyboard.down('w');await page.waitForTimeout(1500);await page.keyboard.up('w');await page.waitForTimeout(180);
 const position=await page.getByTestId('position').textContent();if(Number(position.split(',')[0])<=.1)throw new Error('Camera-relative motion did not rotate');await page.getByRole('button',{name:'시점 초기화'}).click();await page.waitForTimeout(500);await page.screenshot({path:'test-results/pages-latest.png'});

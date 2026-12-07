@@ -2,7 +2,7 @@ import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {buildMascot} from './mascot';
 import {FrontBoards,type FrontBoardContent} from './frontBoards';
-import {move,SEATS,TABLES,STATIONS,nearbyStation,DEFAULT_ORBIT,orbitCamera,cameraMovement,cameraPosition,type Point,type Seat,type Station} from './core';
+import {move,ROOM,SEATS,TABLES,STATIONS,nearbyStation,DEFAULT_ORBIT,orbitCamera,cameraMovement,cameraPosition,type Point,type Seat,type Station} from './core';
 
 export type SceneOptions={color:string;seat:Seat|null;reading:boolean;paused:boolean;shadows:boolean;reduced:boolean;nickname:string;frontBoards?:FrontBoardContent};
 type Hooks={near:(seat:Seat|null)=>void;interact:(seat:Seat)=>void;station:(station:Station)=>void;nearStation:(station:Station|null)=>void;position:(p:Point)=>void;ready:()=>void;message:(text:string)=>void};
@@ -39,14 +39,14 @@ export class LibraryScene{
  private sphere(x:number,y:number,z:number,r:number,c:string,parent:T.Group=this.root){const m=new T.Mesh(new T.IcosahedronGeometry(r,1),this.material(c));m.position.set(x,y,z);m.castShadow=true;parent.add(m);return m}
  private buildRoom(){
   const wood='#65412c',edge='#9d7143',gold='#bc985e';
-  this.box(0,-.42,3,25,.65,24,'#493426');this.box(0,-.12,3,25,.1,24,edge);
-  for(let row=0;row<48;row++)for(let col=0;col<13;col++){const x=-12.2+col*2.03+(row%2?.24:0);this.box(x,0,-8.7+row*.51,2.005,.1,.49,['#8d6542','#a1764e','#a98157','#b28b5f'][(row*3+col)%4])}
+  this.box(3.5,-.42,5,26,.65,28,'#493426');this.box(3.5,-.12,5,26,.1,28,edge);
+  for(let row=0;row<56;row++)for(let col=0;col<13;col++){const x=-8.5+col*2;this.box(x,0,-8.75+row*.5,1.98,.1,.49,['#8d6542','#a1764e','#a98157','#b28b5f'][(row*3+col)%4])}
   this.box(0,.08,.2,2.65,.055,14.9,'#451723');this.box(0,.115,.2,2.42,.012,14.6,'#632533');
   for(const x of [-1.15,1.15])this.box(x,.13,.2,.035,.012,14.4,gold);
   for(let z=-6;z<7;z+=1.55){const m=this.cylinder(0,.14,z,.26,.26,.008,'#b47159');m.scale.z=1.5;for(const x of [-.62,.62])this.cylinder(x,.14,z,.06,.06,.008,gold)}
-  this.box(0,2.6,-8.1,18.3,5.2,.25,'#79543a');this.box(-9.05,2.6,0,.25,5.2,16.4,'#79543a');
-  const sideWall=new T.Mesh(new T.PlaneGeometry(24,6.5),this.material('#654a35'));sideWall.rotation.y=-Math.PI/2;sideWall.position.set(12.5,3.2,3);this.root.add(sideWall);
-  this.box(0,.3,-7.86,18.4,.5,.27,wood);this.box(-8.84,.3,0,.27,.5,16.3,wood);
+  this.box(3.6,2.6,-8.1,25.8,5.2,.25,'#79543a');this.box(-9.05,2.6,5.5,.25,5.2,27.2,'#79543a');
+  const sideWall=new T.Mesh(new T.PlaneGeometry(28,6.5),this.material('#654a35'));sideWall.rotation.y=-Math.PI/2;sideWall.position.set(ROOM.right+.35,3.2,5);this.root.add(sideWall);
+  this.box(3.6,.3,-7.86,25.8,.5,.27,wood);this.box(-8.84,.3,5.5,.27,.5,27.2,wood);
   const palette=['#374c48','#853e36','#bca274','#4a5c6c','#7b6146','#b57c4f','#65715a','#d1b889'];
   const shelf=(x:number,z:number,rotation:number)=>{
    const unit=new T.Group();unit.position.set(x,0,z);unit.rotation.y=rotation;this.root.add(unit);
@@ -58,8 +58,8 @@ export class LibraryScene{
    }
    this.box(0,4.85,.15,2.95,.22,.95,wood,unit);this.box(0,4.99,.15,3.03,.08,1.02,edge,unit);
   };
-  for(const x of [-7.25,7.25])shelf(x,-7.55,0);
-  for(const z of [-5.85,-2.8,.25,3.3,6.25])shelf(-8.55,z,Math.PI/2);
+  for(const x of [-7.25,7.25,10.25,13.25])shelf(x,-7.55,0);
+  for(const z of [-5.85,-2.8,.25,3.3,6.25,9.3,12.35,15.4])shelf(-8.55,z,Math.PI/2);
   // Two large wall-mounted boards replace the window and gallery.
   for(const x of [-2.7,3]){this.box(x,2.85,-7.48,5.6,3.5,.24,wood);this.box(x,2.85,-7.33,5.43,3.33,.10,gold);this.box(x,1.02,-7.35,5.7,.12,.45,edge)}
   for(const t of TABLES){
@@ -75,7 +75,7 @@ export class LibraryScene{
    for(const x of [-.28,.28])this.sphere(x,1.43,-.3,.07,gold,chair);
    const hit=new T.Mesh(new T.BoxGeometry(.9,1.6,.9),new T.MeshBasicMaterial({visible:false}));hit.position.set(s.x,.8,s.z);hit.userData.seat=s;this.scene.add(hit);this.picks.push(hit);
   }
-  this.plant(7.5,-6.5);this.plant(7.5,6.5);
+  this.plant(14.5,-4.5);this.plant(14.3,11.5);
   for(const x of [-6,-2.9,2.9,6]){
    this.box(x,4.9,-7.15,.11,.35,.1,gold);this.cylinder(x,4.68,-7.12,.16,.2,.28,'#ffd69a');
   }
@@ -104,7 +104,7 @@ export class LibraryScene{
  private plant(x:number,z:number){this.cylinder(x,.43,z,.36,.25,.75,'#9a6346');this.cylinder(x,.8,z,.39,.39,.11,'#b17d56');for(let i=0;i<8;i++){const a=i*2.4;const leaf=this.sphere(x+Math.cos(a)*.28,1.15+i*.13,z+Math.sin(a)*.26,.37,['#4f6546','#647951','#7d8958'][i%3]);leaf.scale.set(.6,1.5,.6)}}
  private mergeStatic(){
   this.root.updateMatrixWorld(true);const batches=new Map<string,{material:T.Material;side:string;geometries:T.BufferGeometry[]}>();const originals:T.Mesh[]=[];
-  this.root.traverse(o=>{if(o instanceof T.Mesh){const m=o.material as T.Material;const g=o.geometry.clone().applyMatrix4(o.matrixWorld);g.computeBoundingBox();const center=g.boundingBox!.getCenter(new T.Vector3());const side=center.y>.15?(center.x< -7.8?'left':center.z< -7?'back':center.x>12.2?'right':''):'';const key=m.uuid+side;if(!batches.has(key))batches.set(key,{material:m,side,geometries:[]});batches.get(key)!.geometries.push(g);originals.push(o)}});
+  this.root.traverse(o=>{if(o instanceof T.Mesh){const m=o.material as T.Material;const g=o.geometry.clone().applyMatrix4(o.matrixWorld);g.computeBoundingBox();const center=g.boundingBox!.getCenter(new T.Vector3());const side=center.y>.15?(center.x< -7.8?'left':center.z< -7?'back':center.x>ROOM.right?'right':''):'';const key=m.uuid+side;if(!batches.has(key))batches.set(key,{material:m,side,geometries:[]});batches.get(key)!.geometries.push(g);originals.push(o)}});
   this.scene.remove(this.root);
   for(const {material,side,geometries}of batches.values()){const g=mergeGeometries(geometries);if(g){const mesh=new T.Mesh(g,material);mesh.castShadow=true;mesh.receiveShadow=true;this.scene.add(mesh);if(side)this.walls.push({mesh,side})}for(const g of geometries)g.dispose()}
   for(const o of originals)o.geometry.dispose();
@@ -141,7 +141,7 @@ export class LibraryScene{
   }
   if(this.options.reading&&!this.options.reduced)this.body.rotation.x=Math.sin(this.tick*1.7)*.025;else this.body.rotation.x=0;
   const focus=this.cat.position;const orbit=cameraPosition(focus,this.orbit);const desired=new T.Vector3(orbit.x,orbit.y,orbit.z);this.camera.position.lerp(desired,this.options.reduced?1:1-Math.exp(-dt*8));this.camera.lookAt(focus.x,1.65,focus.z);
-  for(const {mesh,side}of this.walls)mesh.visible=!(side==='left'&&this.camera.position.x< -7.8||side==='back'&&this.camera.position.z< -7||side==='right'&&this.camera.position.x>12.2);
+  for(const {mesh,side}of this.walls)mesh.visible=!(side==='left'&&this.camera.position.x< -7.8||side==='back'&&this.camera.position.z< -7||side==='right'&&this.camera.position.x>ROOM.right);
   if(Math.floor(time/160)!==Math.floor((time-dt*1000)/160)){
    const nearest=SEATS.reduce<Seat|null>((a,s)=>Math.hypot(s.exit.x-this.pos.x,s.exit.z-this.pos.z)<1.65&&(!a||Math.hypot(s.exit.x-this.pos.x,s.exit.z-this.pos.z)<Math.hypot(a.exit.x-this.pos.x,a.exit.z-this.pos.z))?s:a,null);
    if(nearest?.id!==this.nearSeat?.id){this.nearSeat=nearest;this.hooks.near(nearest)}this.hooks.position({...this.pos});

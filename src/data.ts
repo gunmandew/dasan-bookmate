@@ -1,8 +1,8 @@
 import {normalizeGoalHours} from './marathon';
 import {parseState,normalizeBookTitle,validPagesRead,type Session} from './core';
-export type Post={id:string;author:string;owner:string;week:number;type:'notice'|'mission'|'reading';title:string;body:string;createdAt:number};
-export type Guest={id:string;author:string;owner:string;body:string;createdAt:number};
-export type State={version:1;profile:{nickname:string;color:string};posts:Post[];guestbook:Guest[];sessions:Session[];active:Session|null;lastBookTitle?:string;marathonGoalHours?:number};
+export type Post={id:string;author:string;owner:string;ownerId?:string;week:number;type:'notice'|'mission'|'reading';title:string;body:string;createdAt:number};
+export type Guest={id:string;author:string;owner:string;ownerId?:string;body:string;createdAt:number};
+export type State={version:1;profile:{nickname:string;color:string;studentId?:string;name?:string};posts:Post[];guestbook:Guest[];sessions:Session[];active:Session|null;lastBookTitle?:string;marathonGoalHours?:number};
 export const STORAGE_KEY='dasan-bookmate-local-v1';
 const sampleTime=Date.UTC(2026,11,4,0);
 export const SEED:State={version:1,profile:{nickname:'책숲지기',color:'#344d81'},sessions:[],active:null,posts:[
@@ -15,10 +15,10 @@ export const SEED:State={version:1,profile:{nickname:'책숲지기',color:'#344d
 function validPost(p:unknown):p is Post{if(!p||typeof p!=='object')return false;const v=p as Post;return typeof v.id==='string'&&typeof v.title==='string'&&typeof v.body==='string'&&typeof v.author==='string'&&typeof v.owner==='string'&&Number.isFinite(v.createdAt)&&[0,1,2,3].includes(v.week)&&['notice','mission','reading'].includes(v.type)}
 function validSession(s:unknown):s is Session{if(!s||typeof s!=='object')return false;const v=s as Session;return typeof v.id==='string'&&Number.isFinite(v.startedAt)&&v.startedAt>0&&(v.endedAt===null||Number.isFinite(v.endedAt))&&Number.isFinite(v.seconds)&&v.seconds>=0&&typeof v.day==='string'}
 function cleanSession(s:Session):Session{return {...s,bookTitle:normalizeBookTitle(s.bookTitle),pagesRead:validPagesRead(s.pagesRead)?s.pagesRead:undefined,pageReached:validPagesRead(s.pageReached)?s.pageReached:undefined,lastSeenAt:Number.isFinite(s.lastSeenAt)?s.lastSeenAt:undefined}}
-export function loadState():State{
+export function loadState(key=STORAGE_KEY):State{
  const fallback=()=>structuredClone(SEED);
- try{const d=parseState(localStorage.getItem(STORAGE_KEY));if(!d)return fallback();
+ try{const d=parseState(localStorage.getItem(key));if(!d)return fallback();
  return {version:1,profile:{nickname:typeof d.profile?.nickname==='string'?d.profile.nickname.slice(0,16):'책숲지기',color:['#344d81','#7c3545','#42624e'].includes(d.profile?.color)?d.profile.color:'#344d81'},posts:d.posts.filter(validPost),guestbook:d.guestbook.filter((g:Guest)=>g&&typeof g.id==='string'&&typeof g.author==='string'&&typeof g.owner==='string'&&typeof g.body==='string'&&Number.isFinite(g.createdAt)),sessions:d.sessions.filter(validSession).filter((s:Session)=>s.endedAt!==null).map(cleanSession),active:validSession(d.active)&&d.active.endedAt===null?cleanSession(d.active):null,lastBookTitle:normalizeBookTitle(d.lastBookTitle),marathonGoalHours:normalizeGoalHours(d.marathonGoalHours)};
  }catch{return fallback()}
 }
-export function persist(state:State){try{localStorage.setItem(STORAGE_KEY,JSON.stringify(state));return true}catch{return false}}
+export function persist(state:State,key=STORAGE_KEY){try{localStorage.setItem(key,JSON.stringify(state));return true}catch{return false}}

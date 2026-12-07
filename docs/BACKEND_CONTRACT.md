@@ -1,0 +1,89 @@
+# 서버 연결 계약과 남은 작업
+
+현재 구현은 로컬 프로필 입장이다. 학번·이름·닉네임을 안다고 본인 인증이 되는 것은 아니다. 실제 다른 기기에서 공유되는 회원 서비스는 아직 연결하지 않았다.
+
+## 교체 지점
+
+- `src/repositories.ts`: `AuthRepository`와 `LibraryRepository`의 로컬 구현을 원격 구현으로 교체한다. 현재 내보내는 `authRepository`, `libraryRepository`가 화면의 진입점이다.
+- `src/comments-store.ts`: `CommentRepository` 구현을 원격 댓글 API/사진 저장소로 교체한다. 사진은 현재 Blob이며 원격 구현도 등록 시 Blob을 받고 목록에서 표시 가능한 사진을 반환해야 한다.
+- `BookCatalogProvider`: ISBN별 도서 검색/조회 계약만 마련했다. 외부 API 요청과 키는 아직 없다. `pageCount`, `heightMm`, `widthMm`, `thicknessMm`는 없으면 null, 실측 확인은 `dimensionsVerified`로 구분한다.
+
+현재 로컬 구현을 실제 서버 인증으로 표시하거나, DB 주소 하나를 넣으면 서버 권한 검증까지 완성된다고 가정하면 안 된다.
+
+## 권장 DB 관계
+
+```mermaid
+erDiagram
+  MEMBERS ||--o{ READING_SESSIONS : reads
+  MEMBERS ||--o{ POSTS : writes
+  MEMBERS ||--o{ COMMENTS : writes
+  POSTS ||--o{ COMMENTS : contains
+  BOOK_EDITIONS ||--o{ READING_SESSIONS : edition
+  MEMBERS {
+    text student_id PK
+    uuid auth_user_id UK
+    text name
+    text nickname
+  }
+  READING_SESSIONS {
+    uuid id PK
+    text student_id FK
+    text book_id FK
+    timestamp started_at
+    timestamp ended_at
+    int seconds
+    int page_reached
+    int pages_read
+  }
+  POSTS {
+    uuid id PK
+    text owner_student_id FK
+    text title
+    text body
+  }
+  COMMENTS {
+    uuid id PK
+    uuid post_id FK
+    text author_student_id FK
+    text body
+    text photo_storage_key
+  }
+  BOOK_EDITIONS {
+    text isbn PK
+    text title
+    int page_count
+    int height_mm
+    int thickness_mm
+  }
+```
+
+학번이 숫자로 변환되지 않도록 문자열로 보관한다. 현재 학번은 숫자 3~12자리이며 앞자리 0을 유지한다. 한 학교의 명부 안에서 학번이 유일하다는 가정이다. 여러 학교/학년도에서 학번이 재사용된다면 운영 도입 전 school/입학연도 등과 함께 유일성 범위를 정해야 한다.
+
+## 서버 구현 시 필수 동작
+
+1. 인증된 계정을 학번에 연결한다. 학번을 요청 본문에 써서 보냈다는 이유만으로 접근을 허용하지 않는다. 실제 인증 제공자는 학교 Google 계정/초대 등 운영 방식에 맞춰 선택한다.
+2. 독서 세션·프로필 실명/학번은 본인과 승인된 관리자만 읽고 수정한다. 공개 게시판/순위 응답에는 닉네임만 반환한다.
+3. 게시글/댓글 수정·삭제는 인증된 작성자의 학번으로 검증한다. 사진 업로드도 같은 권한으로 제한한다. 게시글 삭제와 댓글 삭제/사진 정리의 재시도를 처리한다.
+4. `LibraryRepository.save`는 전체 공유 게시판을 통째로 덮어쓰지 않는다. 본인 소유 변경분을 트랜잭션/버전 조건으로 반영한다. 현재 로컬 구현도 타인 글/방명록의 변경·삭제는 보존한다.
+5. 세션 중복 종료, 동시 좌석 선택, 재접속 체크포인트, 오프라인 실패/재시도를 서버 기준으로 처리한다. 페이지 종료 시의 비동기 요청 도착을 가정하지 않는다.
+6. 서비스 비밀키와 도서 API 비밀키를 브라우저 번들에 넣지 않는다. 원격 DB/스토리지/인증 연결 후 권한·다중 기기·복구·보존 정책 검증을 별도로 실행한다.
+
+이 문서와 인터페이스는 연결 위치/데이터 계약 준비이며, 원격 어댑터·인증·권한 정책 자체를 구현한 것은 아니다. SQL 마이그레이션은 선택한 서버가 정해진 뒤 검증해 적용한다.
+
+## 로컬 데이터
+
+- 프로필 명부: `dasan-bookmate-members-v1`, 현재 학번: `dasan-bookmate-current-member-v1`
+- 개인 기록: `dasan-bookmate-local-v1:student:<학번>`
+- 공유 게시판/방명록: `dasan-bookmate-board-v1`
+- 사진 댓글: IndexedDB `dasan-bookmate-comments-v1`
+- 첫 익명 기록 소유자: `dasan-bookmate-legacy-owner-v1`. 기존 `dasan-bookmate-local-v1` 원본은 삭제하지 않는다.
+
+기존 익명 사진 댓글은 첫 등록 학번이 이어받는다. 로컬 원본·사진은 GitHub에 업로드하지 않는다. localhost와 Pages는 다른 저장 공간이다.
+
+## 책장·재미 요소 제안
+
+책장은 완독 컬렉션, 잔디는 독서 습관을 보여 주는 보조 지표로 두는 방식을 추천한다. 쪽수는 읽은 분량이고 판형 높이는 책 높이, 실제 두께는 책등 폭이다. 치수 없는 책을 쪽수만으로 실측처럼 표시하지 않는다. 현재는 기존 잔디를 유지하고 있다.
+
+다음 후보는 한 문장 책갈피, 독서일에 따른 책장 소품, 참가자들이 완독한 책으로 채우는 공동 서가다. 아직 구현하지 않았다. Google Sites는 안내/일정/입장 링크용 포털로 쓰고 3D 앱은 독립 호스팅으로 유지하는 것을 추천한다.
+
+확인 자료: [민음사 앱 소개](https://app.minumsa.com/atrium/app-download/), [Google Sites 삽입 안내](https://support.google.com/sites/answer/90569?hl=ko), [Supabase Auth 사용자 모델](https://supabase.com/docs/guides/auth/users).
