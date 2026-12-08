@@ -28,8 +28,21 @@ export async function addComment(input:Omit<PostComment,'id'|'createdAt'>):Promi
 }
 export function ownsComment(comment:PostComment,studentId:string){return canOperate(studentId)||(comment.authorId??localStorage.getItem('dasan-bookmate-legacy-owner-v1'))===studentId}
 export async function deleteComment(id:string,studentId:string){const db=await openDB();return new Promise<void>((resolve,reject)=>{const tx=db.transaction('comments','readwrite');let failure:unknown;const store=tx.objectStore('comments');const req=store.get(id);req.onsuccess=()=>{if(req.result&&(!ownsComment(req.result,studentId)||!canCommentOnPost(req.result.postId,studentId))){failure=new Error('내 댓글만 삭제할 수 있어요.');tx.abort();return}store.delete(id)};tx.oncomplete=()=>resolve();tx.onabort=()=>reject(failure||tx.error);tx.onerror=()=>reject(tx.error)})}
-export async function deletePostComments(postId:string,studentId:string){
- if(!canManagePost(postId,studentId))throw new Error('내 게시글의 댓글만 정리할 수 있어요.');if(!globalThis.indexedDB)return;const db=await openDB();return new Promise<void>((resolve,reject)=>{const tx=db.transaction(['comments','deletedPosts'],'readwrite');tx.objectStore('deletedPosts').put({id:postId});const cursor=tx.objectStore('comments').index('postId').openKeyCursor(IDBKeyRange.only(postId));cursor.onsuccess=()=>{const item=cursor.result;if(item){tx.objectStore('comments').delete(item.primaryKey);item.continue()}};tx.oncomplete=()=>resolve();tx.onabort=()=>reject(tx.error);tx.onerror=()=>reject(tx.error)});
+async function purgePostComments(db:IDBDatabase,postId:string){
+ return new Promise<void>((resolve,reject)=>{const tx=db.transaction(['comments','deletedPosts'],'readwrite');tx.objectStore('deletedPosts').put({id:postId});const cursor=tx.objectStore('comments').index('postId').openKeyCursor(IDBKeyRange.only(postId));cursor.onsuccess=()=>{const item=cursor.result;if(item){tx.objectStore('comments').delete(item.primaryKey);item.continue()}};tx.oncomplete=()=>resolve();tx.onabort=()=>reject(tx.error);tx.onerror=()=>reject(tx.error)});
+}
+
+export async function deletePostComments(postId:string,studentId:string){if(!canManagePost(postId,studentId))throw new Error('내 게시글의 댓글만 정리할 수 있어요.');if(!globalThis.indexedDB)return;await purgePostComments(await openDB(),postId)}
+// Keep blobs intact until the shared post write succeeds. A failed write only
+// rolls back the reservation, so photo comments never need to be reconstructed.
+export async function deletePostWithComments(postId:string,studentId:string,commit:()=>Promise<void>){
+ if(!canManagePost(postId,studentId))throw new Error('내 게시글만 삭제할 수 있어요.');
+ if(!globalThis.indexedDB){await commit();return}
+ const db=await openDB();const mark=(reserve:boolean)=>new Promise<void>((resolve,reject)=>{const tx=db.transaction('deletedPosts','readwrite');if(reserve)tx.objectStore('deletedPosts').put({id:postId,pending:true});else tx.objectStore('deletedPosts').delete(postId);tx.oncomplete=()=>resolve();tx.onabort=()=>reject(tx.error);tx.onerror=()=>reject(tx.error)});
+ await mark(true);try{await commit()}catch(error){await mark(false);throw error}
+ // If physical cleanup fails, the committed deletion and tombstone still hide
+ // these retained blobs; no successful deletion is reported as a failed save.
+ await purgePostComments(db,postId).catch(()=>{});
 }
 
 export async function prepareCommentPhoto(file:File):Promise<Blob>{
@@ -40,5 +53,5 @@ export async function prepareCommentPhoto(file:File):Promise<Blob>{
   for(const quality of [.85,.7,.5]){const blob=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,'image/jpeg',quality));if(blob&&blob.size<=1024*1024)return blob}throw new Error('사진을 줄이지 못했어요. 더 작은 사진을 선택해 주세요.');
  }finally{URL.revokeObjectURL(url)}
 }
-export interface CommentRepository{list(postId:string):Promise<PostComment[]>;add(input:Omit<PostComment,'id'|'createdAt'>):Promise<PostComment>;remove(id:string,studentId:string):Promise<void>;removeForPost(postId:string,studentId:string):Promise<void>}
-export const commentRepository:CommentRepository={list:listComments,add:addComment,remove:deleteComment,removeForPost:deletePostComments};
+export interface CommentRepository{list(postId:string):Promise<PostComment[]>;add(input:Omit<PostComment,'id'|'createdAt'>):Promise<PostComment>;remove(id:string,studentId:string):Promise<void>;removeForPost(postId:string,studentId:string):Promise<void>;deleteWithPost(postId:string,studentId:string,commit:()=>Promise<void>):Promise<void>}
+export const commentRepository:CommentRepository={list:listComments,add:addComment,remove:deleteComment,removeForPost:deletePostComments,deleteWithPost:deletePostWithComments};

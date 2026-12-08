@@ -1,3 +1,4 @@
+import {memoInputError,validMemoPage} from './exchange';
 import {randomKoriId,validKoriId} from './kori';
 import {canOperate,assertOperator,postCohort,loadOperatorState,registerSubmission} from './operator';
 import {loadState,persist,SEED,STORAGE_KEY,type State} from './data';
@@ -26,8 +27,9 @@ export const localLibrary:LibraryRepository={
   state=ownState(state,member);await localLibrary.save(member.studentId,state);return state;
  },
  async save(studentId,state){const member=normalizeMemberInput({studentId,name:state.profile.name||'로컬 이용자',nickname:state.profile.nickname});const safe=ownState(state,member);const shared=loadState(SHARED_BOARD_KEY);const config=loadOperatorState();
+  for(const post of safe.posts){const old=shared.posts.find(p=>p.id===post.id);if(JSON.stringify(post)!==JSON.stringify(old)&&(canOperate(studentId)||post.ownerId===studentId)){if(post.pageNumber!==undefined&&!validMemoPage(post.pageNumber))throw new Error('쪽수는 1~100,000 사이의 정수로 입력해 주세요.');const error=memoInputError(post.pageNumber===undefined?'':String(post.pageNumber),post.quote??'',post.type==='memo');if(error)throw new Error(error);if(!post.body.trim()||post.body.length>10000)throw new Error('내용은 1~10,000자로 입력해 주세요.');if(post.bookTitle!==undefined&&(typeof post.bookTitle!=='string'||post.bookTitle.length>200))throw new Error('책 제목을 확인해 주세요.');}}
   if(!canOperate(studentId))for(const old of shared.posts){if(old.owner==='local'&&old.ownerId===studentId){const next=safe.posts.find(p=>p.id===old.id);if(JSON.stringify(next)!==JSON.stringify(old)&&config.cohorts.find(c=>c.id===postCohort(old))?.archived)throw new Error('보관된 기수의 글은 변경할 수 없어요.')}}
-  for(const post of safe.posts){const old=shared.posts.find(p=>p.id===post.id);if(post.owner==='local'&&post.ownerId===studentId&&JSON.stringify(post)!==JSON.stringify(old)&&!canOperate(studentId)){const cohort=config.cohorts.find(c=>c.id===postCohort(post));if(!cohort||cohort.archived||!['reading','mission'].includes(post.type))throw new Error('이 기수에 글을 남길 수 없어요.');if(!old)registerSubmission(studentId,cohort.id)}}
+  for(const post of safe.posts){const old=shared.posts.find(p=>p.id===post.id);if(post.owner==='local'&&post.ownerId===studentId&&JSON.stringify(post)!==JSON.stringify(old)&&!canOperate(studentId)){const cohort=config.cohorts.find(c=>c.id===postCohort(post));if(!cohort||cohort.archived||!['reading','mission','memo'].includes(post.type))throw new Error('이 기수에 글을 남길 수 없어요.');if(post.type!=='memo')registerSubmission(studentId,cohort.id)}}
   safe.posts=mergeOwned(shared.posts,safe.posts,studentId);safe.guestbook=mergeOwned(shared.guestbook,safe.guestbook,studentId).sort((a,b)=>b.createdAt-a.createdAt);if(!persist(safe,memberStateKey(studentId)))throw new Error('개인 기록을 저장하지 못했어요.');if(!persist({...structuredClone(SEED),posts:safe.posts,guestbook:safe.guestbook},SHARED_BOARD_KEY))throw new Error('게시판을 저장하지 못했어요.')}
 };
 // Replace these implementations with remote adapters; components depend on contracts above.
