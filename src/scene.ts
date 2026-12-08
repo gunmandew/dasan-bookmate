@@ -6,7 +6,7 @@ import {FrontBoards,type FrontBoardContent} from './frontBoards';
 import type {SiteSettings} from './operator';
 import {move,ROOM,SEATS,BEANBAGS,ALL_SEATS,SPAWN,TABLES,STATIONS,nearbyStation,DEFAULT_ORBIT,orbitCamera,cameraMovement,cameraPosition,type Point,type Seat,type Station} from './core';
 
-export type SceneOptions={color:string;seat:Seat|null;reading:boolean;paused:boolean;shadows:boolean;reduced:boolean;nickname:string;frontBoards?:FrontBoardContent;stationLabels?:SiteSettings['menus']};
+export type SceneOptions={color:string;seat:Seat|null;reading:boolean;bookTitle?:string;paused:boolean;shadows:boolean;reduced:boolean;nickname:string;frontBoards?:FrontBoardContent;stationLabels?:SiteSettings['menus']};
 type Hooks={near:(seat:Seat|null)=>void;interact:(seat:Seat)=>void;station:(station:Station)=>void;nearStation:(station:Station|null)=>void;position:(p:Point)=>void;ready:()=>void;message:(text:string)=>void};
 export class LibraryScene{
  private renderer:T.WebGLRenderer;private scene=new T.Scene();private camera:T.PerspectiveCamera;
@@ -17,17 +17,18 @@ export class LibraryScene{
  private options:SceneOptions;private zoom=1;private disposed=false;private activeStation:Station|null=null;
  private stationSigns=new Map<string,T.Sprite>();
  private frontBoards:FrontBoards;
+ private bookLabel=document.createElement('div');private labelAnchor=new T.Vector3();
  constructor(private host:HTMLElement,options:SceneOptions,private hooks:Hooks){
   this.options=options;this.renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
   this.renderer.setPixelRatio(Math.min(devicePixelRatio,1.7));this.renderer.shadowMap.enabled=options.shadows;this.renderer.shadowMap.type=T.PCFSoftShadowMap;
   this.renderer.outputColorSpace=T.SRGBColorSpace;this.renderer.toneMapping=T.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.1;
   this.renderer.domElement.setAttribute('aria-label','키보드 또는 터치로 이동하는 3D 도서관');this.renderer.domElement.tabIndex=0;
-  host.append(this.renderer.domElement);this.scene.background=new T.Color('#403327');this.scene.fog=new T.Fog('#403327',30,65);this.scene.add(this.root);
+  host.append(this.renderer.domElement);this.bookLabel.className='world-book-label';this.bookLabel.setAttribute('role','note');this.bookLabel.hidden=true;host.append(this.bookLabel);this.scene.background=new T.Color('#403327');this.scene.fog=new T.Fog('#403327',30,65);this.scene.add(this.root);
   this.camera=new T.PerspectiveCamera(52,1,.1,100);const initialCamera=cameraPosition(SPAWN,this.orbit);this.camera.position.set(initialCamera.x,initialCamera.y,initialCamera.z);this.camera.lookAt(SPAWN.x,1.65,SPAWN.z);
   this.scene.add(new T.HemisphereLight('#fff1d7','#74553b',2));
   const sun=new T.DirectionalLight('#ffe3ab',3);sun.position.set(-6,12,5);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.camera.left=-14;sun.shadow.camera.right=14;sun.shadow.camera.top=14;sun.shadow.camera.bottom=-14;sun.shadow.normalBias=.035;this.scene.add(sun);
   this.buildRoom();this.buildStations();this.mergeStatic();this.frontBoards=new FrontBoards(this.scene);
-  this.fur=new T.MeshStandardMaterial({color:'#f3d68d',roughness:.72});this.coat=new T.MeshStandardMaterial({color:options.color,roughness:.78});this.cat.add(this.body);const mascot=buildMascot(this.body,this.fur,this.coat);this.book=mascot.book;this.legs=mascot.legs;this.arms=mascot.arms;this.scene.add(this.cat);
+  this.fur=new T.MeshPhysicalMaterial({color:'#f3d68d',roughness:.48,clearcoat:.18,clearcoatRoughness:.65});this.coat=new T.MeshPhysicalMaterial({color:options.color,roughness:.6,clearcoat:.12,clearcoatRoughness:.65});this.cat.add(this.body);const mascot=buildMascot(this.body,this.fur,this.coat);this.book=mascot.book;this.legs=mascot.legs;this.arms=mascot.arms;this.scene.add(this.cat);
   this.cat.position.set(SPAWN.x,0,SPAWN.z);this.resize=new ResizeObserver(()=>this.size());this.resize.observe(host);this.size();
   window.addEventListener('keydown',this.keyDown);window.addEventListener('keyup',this.keyUp);window.addEventListener('blur',this.blur);
   this.renderer.domElement.addEventListener('pointerup',this.click);this.renderer.domElement.addEventListener('wheel',this.wheel,{passive:false});
@@ -123,7 +124,7 @@ export class LibraryScene{
  }
  private textSprite(text:string,sign=false){const canvas=document.createElement('canvas');canvas.width=512;canvas.height=96;const c=canvas.getContext('2d')!;c.fillStyle=sign?'#503d2c':'#fffaed';c.beginPath();c.roundRect(0,0,512,96,sign?4:46);c.fill();c.fillStyle=sign?'#e4c58c':'#4b513d';c.font=sign?'32px sans-serif':'bold 34px sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillText(text,256,48,480);const texture=new T.CanvasTexture(canvas);texture.colorSpace=T.SRGBColorSpace;const sprite=new T.Sprite(new T.SpriteMaterial({map:texture,depthTest:false,toneMapped:false}));sprite.scale.set(2.1,.4,1);return sprite}
  private size(){const w=this.host.clientWidth,h=this.host.clientHeight;if(!w||!h)return;this.renderer.setSize(w,h);this.camera.aspect=w/h;this.camera.fov=(w/h<.8?62:52)/this.zoom;this.camera.updateProjectionMatrix()}
- update(options:SceneOptions){const old=this.options;this.options=options;this.coat.color.set(options.color);this.renderer.shadowMap.enabled=options.shadows;this.book.visible=options.reading;
+ update(options:SceneOptions){const old=this.options;this.options=options;this.coat.color.set(options.color);this.renderer.shadowMap.enabled=options.shadows;this.book.visible=options.reading;const title=options.reading?options.bookTitle?.trim():'';this.bookLabel.textContent=title?'📖 '+title:'';this.bookLabel.title=title||'';this.bookLabel.setAttribute('aria-label',title?'읽는 책: '+title:'읽는 책 없음');this.bookLabel.hidden=!title;
   for(const [id,sign]of this.stationSigns){const label=options.stationLabels?.[id as keyof SiteSettings['menus']];if(label&&label!==sign.userData.label){const next=this.textSprite(label,true);sign.material.map?.dispose();sign.material.map=next.material.map;sign.material.needsUpdate=true;next.material.dispose();sign.userData.label=label}}
   this.frontBoards.update(options.frontBoards??{posts:[],nickname:options.nickname,seconds:0,goalHours:5});
   const reclining=options.seat?.kind==='beanbag';
@@ -163,7 +164,8 @@ export class LibraryScene{
    if(nearest?.id!==this.nearSeat?.id){this.nearSeat=nearest;this.hooks.near(nearest)}this.hooks.position({...this.pos});
    const station=nearbyStation(this.pos);if(station?.id!==this.activeStation?.id){this.activeStation=station;this.hooks.nearStation(station)}
   }
+  if(this.options.reading&&this.options.bookTitle?.trim()){this.body.updateWorldMatrix(true,false);this.labelAnchor.set(0,2.42,0);this.body.localToWorld(this.labelAnchor);this.camera.updateMatrixWorld();this.labelAnchor.project(this.camera);const visible=this.labelAnchor.z>-1&&this.labelAnchor.z<1&&Math.abs(this.labelAnchor.x)<1&&Math.abs(this.labelAnchor.y)<1;this.bookLabel.hidden=!visible;if(visible){this.bookLabel.style.left=((this.labelAnchor.x+1)*this.host.clientWidth/2)+'px';this.bookLabel.style.top=((-this.labelAnchor.y+1)*this.host.clientHeight/2)+'px';}}
   this.renderer.render(this.scene,this.camera);this.frame=requestAnimationFrame(this.animate);
  };
- dispose(){this.frontBoards.dispose();this.disposed=true;cancelAnimationFrame(this.frame);this.resize.disconnect();window.removeEventListener('keydown',this.keyDown);window.removeEventListener('keyup',this.keyUp);window.removeEventListener('blur',this.blur);this.renderer.domElement.removeEventListener('pointerup',this.click);this.renderer.domElement.removeEventListener('wheel',this.wheel);this.renderer.domElement.removeEventListener('pointerdown',this.pointerDown);this.renderer.domElement.removeEventListener('pointermove',this.pointerMove);this.renderer.domElement.removeEventListener('pointercancel',this.endDrag);this.renderer.domElement.removeEventListener('lostpointercapture',this.endDrag);this.renderer.domElement.removeEventListener('contextmenu',this.contextMenu);this.scene.traverse(o=>{if(o instanceof T.Mesh){o.geometry.dispose();const materials=Array.isArray(o.material)?o.material:[o.material];for(const m of materials)m.dispose()}if(o instanceof T.Sprite){o.material.map?.dispose();o.material.dispose()}});this.fur.dispose();this.renderer.dispose();this.renderer.domElement.remove()}
+ dispose(){this.frontBoards.dispose();this.disposed=true;cancelAnimationFrame(this.frame);this.resize.disconnect();window.removeEventListener('keydown',this.keyDown);window.removeEventListener('keyup',this.keyUp);window.removeEventListener('blur',this.blur);this.renderer.domElement.removeEventListener('pointerup',this.click);this.renderer.domElement.removeEventListener('wheel',this.wheel);this.renderer.domElement.removeEventListener('pointerdown',this.pointerDown);this.renderer.domElement.removeEventListener('pointermove',this.pointerMove);this.renderer.domElement.removeEventListener('pointercancel',this.endDrag);this.renderer.domElement.removeEventListener('lostpointercapture',this.endDrag);this.renderer.domElement.removeEventListener('contextmenu',this.contextMenu);this.scene.traverse(o=>{if(o instanceof T.Mesh){o.geometry.dispose();const materials=Array.isArray(o.material)?o.material:[o.material];for(const m of materials)m.dispose()}if(o instanceof T.Sprite){o.material.map?.dispose();o.material.dispose()}});this.fur.dispose();this.renderer.dispose();this.renderer.domElement.remove();this.bookLabel.remove()}
 }

@@ -5,11 +5,11 @@ import * as T from 'three';
 export function buildRoundedHead(root: T.Group, fur: T.Material) {
   const gold = new T.Color('#f3d68d');
   const white = new T.Color('#fff6e8');
-  const faceMaterial = new T.MeshStandardMaterial({
+  const faceMaterial = new T.MeshPhysicalMaterial({
     vertexColors: true,
-    roughness: 0.72,
+    roughness: 0.5, clearcoat: 0.18, clearcoatRoughness: 0.6,
   });
-  const ink = new T.MeshStandardMaterial({ color: '#513729', roughness: 0.8 });
+  const ink = new T.MeshPhysicalMaterial({ color: '#513729', roughness: 0.32, clearcoat: 0.35 });
   const blush = new T.MeshStandardMaterial({ color: '#eaa38c', roughness: 0.8 });
   const cream = new T.MeshStandardMaterial({ color: '#fff6e8', roughness: 0.78 });
   const tongueMat = new T.MeshStandardMaterial({ color: '#dc8f7c', roughness: 0.8 });
@@ -80,7 +80,7 @@ export function buildRoundedHead(root: T.Group, fur: T.Material) {
     cheek.rotation.y = side * 0.55;
 
     // 눈
-    const eye = ball(side * 0.25, 1.65, 0.482, 0.05, ink);
+    const eye = ball(side * 0.25, 1.65, 0.482, 0.058, ink);
     eye.scale.set(0.88, 1.05, 0.45);
     eye.rotation.y = side * 0.28;
 

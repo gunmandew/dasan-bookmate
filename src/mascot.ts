@@ -3,7 +3,7 @@ import { buildRoundedHead } from './mascot-head';
 
 // Rebuilt from the supplied front/side/back plush reference. Skin and wings stay fixed.
 export function buildMascot(root: T.Group, fur: T.Material, coat: T.Material) {
-  const cream = new T.MeshStandardMaterial({ color: '#fff6e8', roughness: 0.78 });
+  const cream = new T.MeshPhysicalMaterial({ color: '#fff6e8', roughness: 0.6, clearcoat: 0.1 });
 
   const mesh = (
     geometry: T.BufferGeometry,
@@ -42,7 +42,7 @@ export function buildMascot(root: T.Group, fur: T.Material, coat: T.Material) {
     });
 
   // 1. 바시티 점퍼 몸통 (외부에서 넘어온 coat 머티리얼로 색상 변경 유지)
-  const jacket = new T.LatheGeometry(
+  const jacketPoints = new T.SplineCurve(
     [
       new T.Vector2(0, 0.38),
       new T.Vector2(0.34, 0.38),
@@ -51,9 +51,9 @@ export function buildMascot(root: T.Group, fur: T.Material, coat: T.Material) {
       new T.Vector2(0.38, 0.92),
       new T.Vector2(0.30, 1.08),
       new T.Vector2(0, 1.08),
-    ],
-    48
-  );
+    ]
+  ).getPoints(48);
+  const jacket=new T.LatheGeometry(jacketPoints,64);
   mesh(jacket, 0, 0, 0, coat);
 
   // 2. 머리 (mascot-head.ts)
@@ -114,7 +114,7 @@ export function buildMascot(root: T.Group, fur: T.Material, coat: T.Material) {
     root.add(arm);
     arms.push(arm);
 
-    mesh(new T.CapsuleGeometry(0.145, 0.2, 10, 20), 0, -0.13, 0, cream, arm);
+    mesh(new T.CapsuleGeometry(0.145, 0.2, 16, 32), 0, -0.13, 0, cream, arm);
     for (const y of [-0.285, -0.325]) {
       const cuff = mesh(new T.TorusGeometry(0.135, 0.018, 10, 28), 0, y, 0, coat, arm);
       cuff.rotation.x = Math.PI / 2;
@@ -126,7 +126,7 @@ export function buildMascot(root: T.Group, fur: T.Material, coat: T.Material) {
   // 6. 다리
   const legs: T.Mesh[] = [];
   for (const side of [-1, 1]) {
-    const leg = mesh(new T.CapsuleGeometry(0.16, 0.19, 10, 24), side * 0.2, 0.19, 0.015);
+    const leg = mesh(new T.CapsuleGeometry(0.16, 0.19, 16, 32), side * 0.2, 0.19, 0.015);
     legs.push(leg);
   }
 

@@ -88,3 +88,5 @@ erDiagram
 다음 후보는 한 문장 책갈피, 독서일에 따른 책장 소품, 참가자들이 완독한 책으로 채우는 공동 서가다. 아직 구현하지 않았다. Google Sites는 안내/일정/입장 링크용 포털로 쓰고 3D 앱은 독립 호스팅으로 유지하는 것을 추천한다.
 
 확인 자료: [민음사 앱 소개](https://app.minumsa.com/atrium/app-download/), [Google Sites 삽입 안내](https://support.google.com/sites/answer/90569?hl=ko), [Supabase Auth 사용자 모델](https://supabase.com/docs/guides/auth/users).
+
+운영자 보고서: `src/operator-report.ts`의 `collectOperatorReport`는 현재 로컬 저장소에서 선택 기수의 참가자·제출 글·종료 세션을 모읍니다. 원격 연결 시 운영자 인증을 거친 서버 집계 API로 교체해야 하며 다른 학생의 개인 기록을 일반 이용자에게 제공하면 안 됩니다. 프로필의 `koriId`는 `src/kori.ts`에 허용된 이미지 ID로 저장합니다.

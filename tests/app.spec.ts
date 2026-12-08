@@ -54,10 +54,7 @@ test('active duplicate tab does not trap focus; corrupt storage recovers',async(
  await page.getByRole('button',{name:'독서 시작하기',exact:true}).click(); const other=await context.newPage();await other.goto('/');await expect(other.getByRole('dialog',{name:'다중 탭 이용 안내'})).toBeVisible();await expect(other.getByRole('button',{name:'다시 확인하기'})).toBeFocused();await expect(other.getByRole('dialog')).toHaveCount(1);await other.close();
  await page.getByRole('button',{name:'독서 종료',exact:true}).click();await page.getByRole('button',{name:'독서 기록 저장',exact:true}).click();await page.evaluate(()=>localStorage.setItem('dasan-bookmate-local-v1:student:00000','{invalid'));await page.reload();await expect(page.getByRole('heading',{name:'다산의 서재',exact:true})).toBeVisible();
 });
-test('A4 print popup and XLSX download',async({page})=>{
- await page.goto('/');await use2D(page);await page.getByRole('button',{name:'독서 기록',exact:true}).click();await page.getByRole('button',{name:'PDF / XLSX 내보내기'}).click();const popupPromise=page.waitForEvent('popup');await page.getByRole('button',{name:'A4 인쇄 화면 열기'}).click();const popup=await popupPromise;await expect(popup.getByRole('heading',{name:'함께 읽은 시간의 기록'})).toBeVisible();await popup.pdf({path:'test-results/local-report.pdf',format:'A4',printBackground:true});await popup.close();
- const downloadPromise=page.waitForEvent('download');await page.getByRole('button',{name:'전체 로컬 데이터 XLSX 저장'}).click();const download=await downloadPromise;expect(download.suggestedFilename()).toMatch(/\.xlsx$/);await download.saveAs('test-results/local-records.xlsx');
-});
+test('ordinary reading records have no operator report controls',async({page})=>{await page.goto('/');await use2D(page);await page.getByRole('button',{name:'독서 기록',exact:true}).click();await expect(page.getByRole('button',{name:/내보내기|엑셀 저장|PDF/})).toHaveCount(0);await page.keyboard.press('Escape');await page.getByRole('button',{name:'도움 메뉴'}).click();await expect(page.getByRole('button',{name:'운영자 페이지',exact:true})).toHaveCount(0)});
 
 test('optional book and pages flow freezes end time, resumes on cancel, survives reload and stands after save',async({page})=>{
  await page.clock.install();await page.goto('/');await use2D(page);await page.getByRole('button',{name:'자리 선택',exact:true}).click();await page.getByRole('button',{name:'좌석 1-1',exact:true}).click();

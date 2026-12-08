@@ -1,3 +1,4 @@
+import {randomKoriId,validKoriId} from './kori';
 import {canOperate,assertOperator,postCohort,loadOperatorState,registerSubmission} from './operator';
 import {loadState,persist,SEED,STORAGE_KEY,type State} from './data';
 export type Member={studentId:string;name:string;nickname:string};
@@ -21,6 +22,7 @@ export const localLibrary:LibraryRepository={
  async load(member){const key=memberStateKey(member.studentId);const legacy=localStorage.getItem(LEGACY_OWNER_KEY)===member.studentId&&!localStorage.getItem(key);let state=localStorage.getItem(key)?loadState(key):legacy?loadState():structuredClone(SEED);
   if(legacy){state.posts=state.posts.map(p=>p.owner==='local'&&!p.ownerId?{...p,ownerId:member.studentId}:p);state.guestbook=state.guestbook.map(g=>g.owner==='local'&&!g.ownerId?{...g,ownerId:member.studentId}:g)}
   if(localStorage.getItem(SHARED_BOARD_KEY)){const shared=loadState(SHARED_BOARD_KEY);state={...state,posts:shared.posts,guestbook:shared.guestbook}}
+  if(!validKoriId(state.profile.koriId))state.profile.koriId=randomKoriId();
   state=ownState(state,member);await localLibrary.save(member.studentId,state);return state;
  },
  async save(studentId,state){const member=normalizeMemberInput({studentId,name:state.profile.name||'로컬 이용자',nickname:state.profile.nickname});const safe=ownState(state,member);const shared=loadState(SHARED_BOARD_KEY);const config=loadOperatorState();
