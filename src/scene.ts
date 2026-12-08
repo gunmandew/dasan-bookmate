@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {buildMascot} from './mascot';
+import {BEANBAG_POSE} from './beanbag-pose';
 import {FrontBoards,type FrontBoardContent} from './frontBoards';
 import type {SiteSettings} from './operator';
 import {move,ROOM,SEATS,BEANBAGS,ALL_SEATS,SPAWN,TABLES,STATIONS,nearbyStation,DEFAULT_ORBIT,orbitCamera,cameraMovement,cameraPosition,type Point,type Seat,type Station} from './core';
@@ -126,9 +127,9 @@ export class LibraryScene{
   for(const [id,sign]of this.stationSigns){const label=options.stationLabels?.[id as keyof SiteSettings['menus']];if(label&&label!==sign.userData.label){const next=this.textSprite(label,true);sign.material.map?.dispose();sign.material.map=next.material.map;sign.material.needsUpdate=true;next.material.dispose();sign.userData.label=label}}
   this.frontBoards.update(options.frontBoards??{posts:[],nickname:options.nickname,seconds:0,goalHours:5});
   const reclining=options.seat?.kind==='beanbag';
-  this.book.rotation.x=reclining?.75:0;
-  this.body.position.y=reclining?.35:0;this.body.rotation.x=reclining?-.9:0;
-  this.legs.forEach(l=>l.rotation.x=reclining?-.15:options.seat?-1.1:0);this.arms.forEach(a=>a.rotation.x=options.reading?-1.05:0);
+  this.book.rotation.x=reclining?BEANBAG_POSE.bookRotationX:0;
+  this.body.position.set(0,reclining?BEANBAG_POSE.bodyY:0,reclining?BEANBAG_POSE.bodyZ:0);this.body.rotation.x=reclining?BEANBAG_POSE.bodyRotationX:0;
+  this.legs.forEach(l=>{l.position.z=reclining?BEANBAG_POSE.legZ:.015;l.rotation.x=reclining?BEANBAG_POSE.legRotationX:options.seat?-1.1:0});this.arms.forEach(a=>a.rotation.x=options.reading?-1.05:0);
   if(options.seat){this.cat.position.set(options.seat.x,reclining?0:.24,options.seat.z);this.cat.rotation.y=options.seat.rotation;this.pos={...options.seat.exit}}else if(old.seat){this.pos={...old.seat.exit};this.cat.position.set(this.pos.x,0,this.pos.z)}
   if(options.paused)this.keys.clear();
  }
@@ -154,7 +155,7 @@ export class LibraryScene{
    this.body.position.y=moving&&!this.options.reduced?Math.sin(this.tick*14)*.055:0;
    this.legs.forEach((l,i)=>l.rotation.x=moving&&!this.options.reduced?Math.sin(this.tick*14+i*Math.PI)*.48:0);
   }
-  const recline=this.options.seat?.kind==='beanbag'?-.9:0;this.body.rotation.x=recline+(this.options.reading&&!this.options.reduced?Math.sin(this.tick*1.7)*.025:0);
+  const recline=this.options.seat?.kind==='beanbag'?BEANBAG_POSE.bodyRotationX:0;this.body.rotation.x=recline+(this.options.reading&&!this.options.reduced?Math.sin(this.tick*1.7)*.025:0);
   const focus=this.cat.position;const orbit=cameraPosition(focus,this.orbit);const desired=new T.Vector3(orbit.x,orbit.y,orbit.z);this.camera.position.lerp(desired,this.options.reduced?1:1-Math.exp(-dt*8));this.camera.lookAt(focus.x,1.65,focus.z);
   for(const {mesh,side}of this.walls)mesh.visible=!(side==='left'&&this.camera.position.x< -7.8||side==='back'&&this.camera.position.z< -7||side==='right'&&this.camera.position.x>ROOM.right);
   if(Math.floor(time/160)!==Math.floor((time-dt*1000)/160)){

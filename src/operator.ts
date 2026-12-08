@@ -1,11 +1,15 @@
 import type {Post} from './data';
 import {SITE} from './content';
-export const LOCAL_ADMIN_ID='admin1386',DEFAULT_COHORT_ID='cohort-default';
+export const LOCAL_ADMIN_ID='20250105',LOCAL_ADMIN_NAME='정서림',DEFAULT_COHORT_ID='cohort-default';
 export type Cohort={id:string;title:string;bookTitle:string;requiredWeeks:number[];participantIds:string[];archived:boolean};
 export type SiteSettings={title:string;menus:{board:string;marathon:string;guest:string;records:string};footer:string;descriptions:{board:string;guest:string;records:string;marathon:string}};
 export type OperatorState={version:1;site:SiteSettings;cohorts:Cohort[]};
 export const OPERATOR_KEY='dasan-bookmate-operator-v1';
-export const isOperator=(id:string)=>id===LOCAL_ADMIN_ID;
+export function isOperator(id:string,name?:string){
+ if(id!==LOCAL_ADMIN_ID)return false;
+ if(name!==undefined)return name.trim()===LOCAL_ADMIN_NAME;
+ try{return JSON.parse(localStorage.getItem('dasan-bookmate-members-v1')||'{}')[id]?.name===LOCAL_ADMIN_NAME}catch{return false}
+}
 export const canOperate=(id:string)=>isOperator(id)&&localStorage.getItem('dasan-bookmate-current-member-v1')===id;
 export function assertOperator(id:string){if(!canOperate(id))throw new Error('운영자만 변경할 수 있어요.')}
 export function postCohort(post:Pick<Post,'cohortId'>){return post.cohortId||DEFAULT_COHORT_ID}

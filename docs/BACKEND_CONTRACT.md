@@ -7,7 +7,7 @@
 - `src/repositories.ts`: `AuthRepository`와 `LibraryRepository`의 로컬 구현을 원격 구현으로 교체한다. 현재 내보내는 `authRepository`, `libraryRepository`가 화면의 진입점이다.
 - `src/comments-store.ts`: `CommentRepository` 구현을 원격 댓글 API/사진 저장소로 교체한다. 사진은 현재 Blob이며 원격 구현도 등록 시 Blob을 받고 목록에서 표시 가능한 사진을 반환해야 한다.
 - `BookCatalogProvider`: ISBN별 도서 검색/조회 계약만 마련했다. 외부 API 요청과 키는 아직 없다. `pageCount`, `heightMm`, `widthMm`, `thicknessMm`는 없으면 null, 실측 확인은 `dimensionsVerified`로 구분한다.
-- `src/operator.ts`: `OperatorRepository`는 서재 문구·기수·필수 주차·참가 명단의 저장 계약이다. 원격에서는 공개 기수 정보와 운영자만 읽는 학생 명단/완주 현황 응답을 분리하고 실제 인증 계정의 운영 권한을 검증해야 한다. 현재 로컬 운영자 ID는 `admin1386`이다.
+- `src/operator.ts`: `OperatorRepository`는 서재 문구·기수·필수 주차·참가 명단의 저장 계약이다. 원격에서는 공개 기수 정보와 운영자만 읽는 학생 명단/완주 현황 응답을 분리하고 실제 인증 계정의 운영 권한을 검증해야 한다. 현재 로컬 운영 권한은 지정된 학번과 이름이 모두 일치할 때만 부여한다.
 
 현재 로컬 구현을 실제 서버 인증으로 표시하거나, DB 주소 하나를 넣으면 서버 권한 검증까지 완성된다고 가정하면 안 된다.
 

@@ -1,11 +1,11 @@
-import {LOCAL_ADMIN_ID,canOperate,assertOperator,postCohort,loadOperatorState,registerSubmission} from './operator';
+import {canOperate,assertOperator,postCohort,loadOperatorState,registerSubmission} from './operator';
 import {loadState,persist,SEED,STORAGE_KEY,type State} from './data';
 export type Member={studentId:string;name:string;nickname:string};
 export interface AuthRepository{enter(input:Member):Promise<Member>;current():Promise<Member|null>;leave():Promise<void>}
 export interface LibraryRepository{load(member:Member):Promise<State>;save(studentId:string,state:State):Promise<void>}
 export const MEMBERS_KEY='dasan-bookmate-members-v1',CURRENT_MEMBER_KEY='dasan-bookmate-current-member-v1',LEGACY_OWNER_KEY='dasan-bookmate-legacy-owner-v1',SHARED_BOARD_KEY='dasan-bookmate-board-v1';
 export const memberStateKey=(id:string)=>`${STORAGE_KEY}:student:${id}`;
-export function normalizeMemberInput(input:Member):Member{const studentId=input.studentId.normalize('NFKC').trim().toLowerCase(),name=input.name.trim(),nickname=input.nickname.trim();if(studentId!==LOCAL_ADMIN_ID&&!/^\d{3,12}$/.test(studentId))throw new Error('학번은 숫자 3~12자리 또는 운영자 ID로 입력해 주세요.');if(!name||name.length>30)throw new Error('이름을 30자 이내로 입력해 주세요.');if(!nickname||nickname.length>16)throw new Error('닉네임을 16자 이내로 입력해 주세요.');return{studentId,name,nickname}}
+export function normalizeMemberInput(input:Member):Member{const studentId=input.studentId.normalize('NFKC').trim().toLowerCase(),name=input.name.trim(),nickname=input.nickname.trim();if(!/^\d{3,12}$/.test(studentId))throw new Error('학번은 숫자 3~12자리로 입력해 주세요.');if(!name||name.length>30)throw new Error('이름을 30자 이내로 입력해 주세요.');if(!nickname||nickname.length>16)throw new Error('닉네임을 16자 이내로 입력해 주세요.');return{studentId,name,nickname}}
 function members():Record<string,Member>{try{const raw=JSON.parse(localStorage.getItem(MEMBERS_KEY)||'{}');const result:Record<string,Member>={};for(const value of Object.values(raw)){try{const member=normalizeMemberInput(value as Member);result[member.studentId]=member}catch{/* Ignore malformed profiles. */}}return result}catch{return{}}}
 export const memberDirectory={async list(actorId:string){assertOperator(actorId);return Object.values(members())}};
 export const localMembers:AuthRepository={
