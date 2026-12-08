@@ -1,0 +1,1 @@
+export function joystickVector(dx:number,dy:number,radius:number){const length=Math.hypot(dx,dy);if(!Number.isFinite(length)||radius<=0||length<5)return{x:0,z:0,dx:0,dy:0};const scale=Math.min(1,radius/length);return{x:dx*scale/radius,z:dy*scale/radius,dx:dx*scale,dy:dy*scale}}
