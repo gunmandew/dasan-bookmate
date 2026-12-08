@@ -1,19 +1,19 @@
+import {finishReadingWithMemo} from './reading-end';
 import {ExchangeBoard} from './ExchangeBoard';
 import {KoriAvatar} from './KoriAvatar';
 import {randomKoriId,koriPortrait} from './kori';
 import {OperatorPanel} from './OperatorPanel';
-import {operatorRepository,joinCohort,isOperator,postCohort,type OperatorState} from './operator';
+import {operatorRepository,DEFAULT_COHORT_ID,joinCohort,isOperator,postCohort,type OperatorState} from './operator';
 import {MemberEntry} from './MemberEntry';
 import {authRepository,libraryRepository,type Member} from './repositories';
 import {ReadingGarden} from './ReadingGarden';
 import {MarathonPanel} from './MarathonPanel';
 import {normalizeGoalHours,weeklyMarathon} from './marathon';
-import {readingProgress} from './reading';
 import {ReadingForm} from './ReadingForm';
 import {SITE} from './content';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {BookOpen,ArrowRight,Armchair,Clock3,X,Check,Trash2,Leaf} from 'lucide-react';
-import {SEATS,BEANBAGS,ALL_SEATS,SPAWN,clock,createSession,finishSession,elapsedSeconds,dateTime,seoulDay,secondsOnDay,normalizeBookTitle,type Session,type Seat,type Point,type Station} from './core';
+import {SEATS,BEANBAGS,ALL_SEATS,SPAWN,clock,createSession,elapsedSeconds,dateTime,seoulDay,secondsOnDay,normalizeBookTitle,type Seat,type Point,type Station} from './core';
 import type {State} from './data';
 import {Modal} from './Modal';
 import {Ambience} from './audio';
@@ -38,8 +38,8 @@ function LibraryApp({user,initial,initialSettings,onLogout,onMemberChange}:{user
  const [guest,setGuest]=useState('');
  const [portrait,setPortrait]=useState(state.profile.koriId);
  const [nickname,setNickname]=useState(state.profile.nickname);const [avatar,setAvatar]=useState(state.profile.color);const [tabOwner,setTabOwner]=useState<'checking'|'owner'|'blocked'>('checking');
- const host=useRef<HTMLDivElement>(null);const engine=useRef<LibraryScene|null>(null);const audio=useRef<Ambience|null>(null);
- const reading=!!state.active&&!recover;const seconds=state.active?elapsedSeconds(state.active.startedAt,pendingEnd?.cutoff??now):0;
+ const host=useRef<HTMLDivElement>(null);const engine=useRef<LibraryScene|null>(null);const audio=useRef<Ambience|null>(null);const savingReading=useRef(false);
+ const memoCohort=operations.cohorts.find(c=>c.id===(state.active?.cohortId||DEFAULT_COHORT_ID));const reading=!!state.active&&!recover;const seconds=state.active?elapsedSeconds(state.active.startedAt,pendingEnd?.cutoff??now):0;
  const total=state.sessions.reduce((s,r)=>s+r.seconds,0)+(reading?seconds:0);
  const day=seoulDay(now);const today=state.sessions.reduce((n,s)=>n+secondsOnDay(s.startedAt,s.endedAt??s.startedAt,day),0)+(reading&&state.active?secondsOnDay(state.active.startedAt,pendingEnd?.cutoff??now,day):0);
  const goalHours=normalizeGoalHours(state.marathonGoalHours);const marathon=weeklyMarathon(state.sessions,reading?state.active:null,pendingEnd?.cutoff??now,goalHours);
@@ -61,10 +61,9 @@ function LibraryApp({user,initial,initialSettings,onLogout,onMemberChange}:{user
  },[twoD,notify]);
  useEffect(()=>{engine.current?.update(options)},[state.profile,seat,reading,modal,readingForm,shadows,reduced,tabOwner,state.posts,marathon.seconds,goalHours,operations,cohort.id]);
  useEffect(()=>()=>audio.current?.dispose(),[]);
- const stopReading=useCallback((cutoff=Date.now(),metadata:Pick<Session,'bookTitle'|'pagesRead'|'pageReached'>={})=>{setState(s=>{if(!s.active)return s;const done=finishSession(s.active,cutoff,metadata);return {...s,lastBookTitle:done?.bookTitle||s.lastBookTitle,active:null,sessions:done?[done,...s.sessions]:s.sessions}});setRecover(false);notify('독서 시간을 저장했습니다.')},[notify]);
  const requestEnd=useCallback((stand=false)=>{if(!stateRef.current.active)return;const cutoff=Date.now();setPendingEnd({cutoff,stand,recovery:false});setState(s=>s.active?{...s,active:{...s.active,lastSeenAt:cutoff}}:s);setReadingForm('end')},[]);
  const requestRecoveryEnd=useCallback(()=>{const active=stateRef.current.active;if(!active)return;const cutoff=Math.max(active.startedAt,Math.min(active.lastSeenAt??active.startedAt,Date.now()));setPendingEnd({cutoff,stand:false,recovery:true});setModal(null);setReadingForm('end')},[]);
- const cancelReadingForm=useCallback(()=>{if(pendingEnd?.recovery)setModal('recover');setReadingForm(null);setPendingEnd(null)},[pendingEnd]);
+ const cancelReadingForm=useCallback(()=>{if(savingReading.current)return;if(pendingEnd?.recovery)setModal('recover');setReadingForm(null);setPendingEnd(null)},[pendingEnd]);
  const stand=useCallback(()=>{if(reading){requestEnd(true);return}setSeat(null);notify('일어났습니다.')},[reading,requestEnd,notify]);
  useEffect(()=>{const key=(e:KeyboardEvent)=>{const target=e.target;if(e.code==='Space'&&seat&&!modal&&!readingForm&&tabOwner==='owner'&&!stateRef.current.active&&!recover&&!(target instanceof HTMLElement&&target.closest('input,textarea,select,button,a,[contenteditable="true"]'))){e.preventDefault();if(!e.repeat)setReadingForm('start');return}if(e.key.toLowerCase()==='e'&&!e.repeat&&seat&&!modal&&!readingForm&&tabOwner==='owner'&&!(e.target instanceof HTMLInputElement)&&!(e.target instanceof HTMLTextAreaElement)){stand()}};window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key)},[seat,modal,readingForm,stand,tabOwner,recover]);
  const startReading=()=>{if(recover){setModal('recover');return}if(!seat){setModal('seats');return}if(state.active)return;setReadingForm('start')};
@@ -75,7 +74,7 @@ function LibraryApp({user,initial,initialSettings,onLogout,onMemberChange}:{user
   {tabOwner==='blocked'&&<div className="duplicate-tab" role="dialog" aria-modal="true" aria-label="다중 탭 이용 안내"><BookOpen size={40}/><h2>이미 다른 탭에서 서재를 이용하고 있어요.</h2><p>독서 기록이 겹치지 않도록 한 탭에서만 사용할 수 있어요.<br/>다른 서재 탭을 닫고 이 페이지를 새로고침해 주세요.</p><button autoFocus className="primary" onClick={()=>location.reload()}>다시 확인하기</button></div>}
   {saveError&&<div className="storage-error" role="alert">브라우저 저장 공간이 부족하거나 차단되어 변경 사항을 저장하지 못했습니다. 기록을 내보내고 저장 공간을 확인해 주세요.</div>}
   {toast&&<div className="toast" role="status"><Check size={17}/>{toast}<button aria-label="알림 닫기" onClick={()=>setToast('')}><X size={14}/></button></div>}
-  {readingForm&&tabOwner==='owner'&&<Modal title={readingForm==='start'?'독서 시작':'독서 마무리'} onClose={cancelReadingForm}><ReadingForm sessions={state.sessions} key={readingForm} mode={readingForm} recovery={pendingEnd?.recovery} initialTitle={readingForm==='start'?(cohort.bookTitle||state.lastBookTitle||state.sessions.find(s=>s.bookTitle)?.bookTitle||''):(state.active?.bookTitle||'')} onCancel={cancelReadingForm} onSubmit={(bookTitle,pageReached)=>{const normalized=normalizeBookTitle(bookTitle);if(readingForm==='start'){const startedAt=Date.now();setNow(startedAt);setState(s=>s.active?s:{...s,active:{...createSession(startedAt,crypto.randomUUID(),normalized),studentId:user.studentId,seatId:seat?.id,cohortId:cohort.id},lastBookTitle:normalized||s.lastBookTitle});notify('독서 시작')}else if(pendingEnd){stopReading(pendingEnd.cutoff,{bookTitle:normalized,...readingProgress(state.sessions,bookTitle,pageReached)});if(pendingEnd.stand)setSeat(null)}setReadingForm(null);setPendingEnd(null)}}/></Modal>}
+  {readingForm&&tabOwner==='owner'&&<Modal title={readingForm==='start'?'독서 시작':'독서 마무리'} onClose={cancelReadingForm}><ReadingForm memoForm={operations.boardForm} memoCohortTitle={memoCohort?.title} memoAllowed={!!memoCohort&&(operator||!memoCohort.archived)} sessions={state.sessions} key={readingForm} mode={readingForm} recovery={pendingEnd?.recovery} initialTitle={readingForm==='start'?(cohort.bookTitle||state.lastBookTitle||state.sessions.find(s=>s.bookTitle)?.bookTitle||''):(state.active?.bookTitle||'')} onCancel={cancelReadingForm} onSubmit={async(bookTitle,pageReached,memo)=>{const normalized=normalizeBookTitle(bookTitle);if(readingForm==='start'){const startedAt=Date.now();setNow(startedAt);setState(s=>s.active?s:{...s,active:{...createSession(startedAt,crypto.randomUUID(),normalized),studentId:user.studentId,seatId:seat?.id,cohortId:cohort.id},lastBookTitle:normalized||s.lastBookTitle});notify('독서 시작')}else if(pendingEnd){if(savingReading.current)return;savingReading.current=true;try{const next=finishReadingWithMemo(stateRef.current,pendingEnd.cutoff,{title:bookTitle,pageReached,memo},operations);await libraryRepository.save(user.studentId,next);setState(next);setRecover(false);if(pendingEnd.stand)setSeat(null);notify(memo?'독서 기록과 메모를 저장했습니다.':'독서 시간을 저장했습니다.')}finally{savingReading.current=false}}setReadingForm(null);setPendingEnd(null)}}/></Modal>}
   {modal&&tabOwner==='owner'&&<Modal title={modal in site.menus?site.menus[modal as keyof typeof site.menus]:SITE.panels[modal]} onClose={close} wide={modal==='board'||modal==='seats'||modal==='operator'} className={modal==='board'||modal==='operator'?'board-modal':''}>
    {modal==='operator'&&operator&&<OperatorPanel actorId={user.studentId} settings={operations} posts={state.posts} cohortId={cohort.id} onSave={async draft=>{const saved=await operatorRepository.save(user.studentId,draft);setOperations(saved);notify('운영 설정을 저장했어요.')}}/>}
    {modal==='marathon'&&<MarathonPanel sessions={state.sessions} active={reading?state.active:null} now={pendingEnd?.cutoff??now} nickname={state.profile.nickname} koriId={state.profile.koriId} goalHours={goalHours} description={site.descriptions.marathon} onGoal={hours=>setState(s=>({...s,marathonGoalHours:normalizeGoalHours(hours)}))}/>}

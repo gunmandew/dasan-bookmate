@@ -2,7 +2,7 @@ import {postInputError,resolveBoardForm} from './board-form';
 import {validMemoPage} from './exchange';
 import {randomKoriId,validKoriId} from './kori';
 import {canOperate,assertOperator,postCohort,loadOperatorState,registerSubmission} from './operator';
-import {loadState,persist,SEED,STORAGE_KEY,type State} from './data';
+import {loadState,SEED,STORAGE_KEY,type State} from './data';
 export type Member={studentId:string;name:string;nickname:string};
 export interface AuthRepository{enter(input:Member):Promise<Member>;current():Promise<Member|null>;leave():Promise<void>}
 export interface LibraryRepository{load(member:Member):Promise<State>;save(studentId:string,state:State):Promise<void>}
@@ -31,7 +31,7 @@ export const localLibrary:LibraryRepository={
   for(const post of safe.posts){const old=shared.posts.find(p=>p.id===post.id);if(JSON.stringify(post)!==JSON.stringify(old)&&(canOperate(studentId)||post.ownerId===studentId)){if(post.pageNumber!==undefined&&!validMemoPage(post.pageNumber))throw new Error('쪽수는 1~100,000 사이의 정수로 입력해 주세요.');const error=postInputError(post,resolveBoardForm(config));if(error)throw new Error(error);if(!post.body.trim()||post.body.length>10000)throw new Error('내용은 1~10,000자로 입력해 주세요.');if(post.bookTitle!==undefined&&(typeof post.bookTitle!=='string'||post.bookTitle.length>200))throw new Error('책 제목을 확인해 주세요.');}}
   if(!canOperate(studentId))for(const old of shared.posts){if(old.owner==='local'&&old.ownerId===studentId){const next=safe.posts.find(p=>p.id===old.id);if(JSON.stringify(next)!==JSON.stringify(old)&&config.cohorts.find(c=>c.id===postCohort(old))?.archived)throw new Error('보관된 기수의 글은 변경할 수 없어요.')}}
   for(const post of safe.posts){const old=shared.posts.find(p=>p.id===post.id);if(post.owner==='local'&&post.ownerId===studentId&&JSON.stringify(post)!==JSON.stringify(old)&&!canOperate(studentId)){const cohort=config.cohorts.find(c=>c.id===postCohort(post));if(!cohort||cohort.archived||!['reading','mission','memo'].includes(post.type))throw new Error('이 기수에 글을 남길 수 없어요.');if(post.type!=='memo')registerSubmission(studentId,cohort.id)}}
-  safe.posts=mergeOwned(shared.posts,safe.posts,studentId);safe.guestbook=mergeOwned(shared.guestbook,safe.guestbook,studentId).sort((a,b)=>b.createdAt-a.createdAt);if(!persist(safe,memberStateKey(studentId)))throw new Error('개인 기록을 저장하지 못했어요.');if(!persist({...structuredClone(SEED),posts:safe.posts,guestbook:safe.guestbook},SHARED_BOARD_KEY))throw new Error('게시판을 저장하지 못했어요.')}
+  safe.posts=mergeOwned(shared.posts,safe.posts,studentId);safe.guestbook=mergeOwned(shared.guestbook,safe.guestbook,studentId).sort((a,b)=>b.createdAt-a.createdAt);const writes:[[string,string],[string,string]]=[[memberStateKey(studentId),JSON.stringify(safe)],[SHARED_BOARD_KEY,JSON.stringify({...structuredClone(SEED),posts:safe.posts,guestbook:safe.guestbook})]];const previous=writes.map(([key])=>({key,value:localStorage.getItem(key)}));try{for(const [key,value]of writes)localStorage.setItem(key,value)}catch{for(const old of previous){if(localStorage.getItem(old.key)!==old.value){try{if(old.value===null)localStorage.removeItem(old.key);else localStorage.setItem(old.key,old.value)}catch{/* Preserve recoverable copies if storage itself is unavailable. */}}}throw new Error('기록을 저장하지 못했어요. 다시 시도해 주세요.')}}
 };
 // Replace these implementations with remote adapters; components depend on contracts above.
 export const authRepository:AuthRepository=localMembers;
