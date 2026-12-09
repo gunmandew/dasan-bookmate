@@ -16,11 +16,12 @@ export const SPAWN:Point={x:0,z:10.5};
 export const STATIONS=[
  {id:'board',label:SITE.menus.board,x:-2.7,z:-7.4,approach:{x:-1.25,z:-6.2}},
  {id:'marathon',label:SITE.menus.marathon,x:3.0,z:-7.4,approach:{x:1.25,z:-6.2}},
+ {id:'memos',label:SITE.menus.memos,x:.15,z:-7.1,approach:{x:.15,z:-6.2}},
  {id:'guest',label:SITE.menus.guest,x:10.8,z:1.5,approach:{x:9.8,z:1.5}},
  {id:'records',label:SITE.menus.records,x:11.7,z:10.5,approach:{x:10.7,z:10.5}},
 ] as const;
 export type Station=typeof STATIONS[number];
-export function nearbyStation(p:Point):Station|null{return STATIONS.find(s=>Math.hypot(s.approach.x-p.x,s.approach.z-p.z)<1.45)??null}
+export function nearbyStation(p:Point):Station|null{return STATIONS.filter(s=>Math.hypot(s.approach.x-p.x,s.approach.z-p.z)<1.45).sort((a,b)=>Math.hypot(a.approach.x-p.x,a.approach.z-p.z)-Math.hypot(b.approach.x-p.x,b.approach.z-p.z))[0]??null}
 export function canMove(p:Point){
  if(p.x<ROOM.left||p.x>ROOM.right||p.z<ROOM.back||p.z>ROOM.front)return false;
  if(TABLES.some(t=>Math.abs(t.x-p.x)<1.78&&Math.abs(t.z-p.z)<1.02))return false;

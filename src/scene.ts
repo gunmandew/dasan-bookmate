@@ -95,6 +95,7 @@ export class LibraryScene{
  }
  private buildStations(){
   for(const s of STATIONS){
+   if(s.id==='memos'){const group=new T.Group();group.position.set(s.x,0,s.z);this.root.add(group);this.cylinder(0,.15,0,.42,.5,.26,'#8a6a42',group);this.box(0,.79,0,.48,1.05,.48,'#42624e',group);this.box(0,1.34,0,1,.12,.72,'#b99355',group);for(const side of [-1,1]){const cover=this.box(side*.23,1.48,.06,.48,.07,.67,'#42624e',group);cover.rotation.z=side*.17;const pages=this.box(side*.23,1.54,.06,.44,.055,.63,'#fff2cf',group);pages.rotation.z=side*.17}const pencil=this.cylinder(.43,1.77,.12,.035,.035,.62,'#d8ae61',group);pencil.rotation.z=-.35;this.sphere(0,1.8,0,.1,'#d6b96f',group);}
    if(s.id==='guest'||s.id==='records'){
     const group=new T.Group();group.position.set(s.x,0,s.z);group.rotation.y=-Math.PI/2;this.root.add(group);
     this.box(0,.64,0,1.3,1.2,.68,'#563b2b',group);this.box(0,1.28,0,1.45,.12,.85,'#a17a4e',group);
@@ -104,7 +105,7 @@ export class LibraryScene{
     this.lamp(s.x,1.35,s.z-.48);
    }
    const wallBoard=s.id==='board'||s.id==='marathon';
-   if(!wallBoard){const label=this.textSprite(s.label,true);label.position.set(s.x,2.65,s.z);label.scale.set(2.35,.43,1);this.scene.add(label);label.userData.label=s.label;this.stationSigns.set(s.id,label)}
+   if(!wallBoard){const label=this.textSprite(s.label,true);label.position.set(s.x,s.id==='memos'?2.17:2.65,s.z);label.scale.set(s.id==='memos'?1.65:2.35,.43,1);this.scene.add(label);label.userData.label=s.label;this.stationSigns.set(s.id,label)}
    const hit=new T.Mesh(new T.BoxGeometry(wallBoard?5.6:1.5,wallBoard?3.5:2.5,wallBoard?.4:1.0),new T.MeshBasicMaterial({visible:false}));hit.position.set(s.x,wallBoard?2.85:1.25,s.z);hit.userData.station=s;this.scene.add(hit);this.picks.push(hit);
    const ring=new T.Mesh(new T.RingGeometry(.38,.43,32),new T.MeshBasicMaterial({color:'#d8b779',transparent:true,opacity:.6,side:T.DoubleSide}));ring.rotation.x=-Math.PI/2;ring.position.set(s.approach.x,.15,s.approach.z);this.scene.add(ring);
   }
