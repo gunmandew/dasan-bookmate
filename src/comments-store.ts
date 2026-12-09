@@ -1,6 +1,7 @@
+import {remoteEnabled,remoteRpc,encodePhoto} from './remote';
 import {canManagePost,canCommentOnPost} from './repositories';
 import {canOperate} from './operator';
-export type PostComment={id:string;postId:string;author:string;authorId?:string;body:string;createdAt:number;photo?:Blob};
+export type PostComment={id:string;postId:string;author:string;authorId?:string;body:string;createdAt:number;photo?:Blob;photoId?:string;requestId?:string};
 export const COMMENTS_DB='dasan-bookmate-comments-v1';
 export function commentError(body:string,photo:boolean):string|null{if(body.length>2000)return '댓글은 2,000자까지 적을 수 있어요.';return !body.trim()&&!photo?'댓글 내용이나 사진을 넣어 주세요.':null}
 export function photoFileError(file:{type:string;size:number}):string|null{if(!['image/jpeg','image/png','image/webp'].includes(file.type))return 'JPG, PNG, WebP 사진을 선택해 주세요.';return file.size<=0||file.size>10*1024*1024?'사진은 10MB 이하의 파일을 선택해 주세요.':null}
@@ -54,4 +55,4 @@ export async function prepareCommentPhoto(file:File):Promise<Blob>{
  }finally{URL.revokeObjectURL(url)}
 }
 export interface CommentRepository{list(postId:string):Promise<PostComment[]>;add(input:Omit<PostComment,'id'|'createdAt'>):Promise<PostComment>;remove(id:string,studentId:string):Promise<void>;removeForPost(postId:string,studentId:string):Promise<void>;deleteWithPost(postId:string,studentId:string,commit:()=>Promise<void>):Promise<void>}
-export const commentRepository:CommentRepository={list:listComments,add:addComment,remove:deleteComment,removeForPost:deletePostComments,deleteWithPost:deletePostWithComments};
+export const commentRepository:CommentRepository={list:postId=>remoteEnabled()?remoteRpc<PostComment[]>('comments.list',{postId}):listComments(postId),add:async input=>remoteEnabled()?remoteRpc<PostComment>('comments.add',{postId:input.postId,body:input.body,photo:input.photo?await encodePhoto(input.photo):undefined,requestId:input.requestId||crypto.randomUUID()}):addComment(input),remove:(id,studentId)=>remoteEnabled()?remoteRpc<void>('comments.remove',{id}):deleteComment(id,studentId),removeForPost:(postId,studentId)=>remoteEnabled()?remoteRpc<void>('comments.removeForPost',{postId}):deletePostComments(postId,studentId),deleteWithPost:(postId,studentId,commit)=>remoteEnabled()?commit():deletePostWithComments(postId,studentId,commit)};

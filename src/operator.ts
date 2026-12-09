@@ -1,3 +1,4 @@
+import {remoteEnabled,remoteMember,remoteSettings,remoteOperator} from './remote';
 import {normalizeIsbn,httpsBookUrl} from './cohort-books';
 import {normalizeBoardForm,type BoardFormSettings} from './board-form';
 import type {Post} from './data';
@@ -5,14 +6,15 @@ import {SITE} from './content';
 export const LOCAL_ADMIN_ID='20250105',LOCAL_ADMIN_NAME='정서림',DEFAULT_COHORT_ID='cohort-default';
 export type Cohort={id:string;title:string;bookTitle:string;bookAuthor?:string;bookIsbn?:string;bookCoverUrl?:string;bookSourceUrl?:string;requiredWeeks:number[];participantIds:string[];archived:boolean};
 export type SiteSettings={title:string;menus:{board:string;marathon:string;guest:string;records:string;memos?:string};footer:string;descriptions:{board:string;guest:string;records:string;marathon:string}};
-export type OperatorState={version:1;site:SiteSettings;cohorts:Cohort[];boardForm?:BoardFormSettings;defaultCohortId?:string};
+export type OperatorState={revision?:number;version:1;site:SiteSettings;cohorts:Cohort[];boardForm?:BoardFormSettings;defaultCohortId?:string};
 export const OPERATOR_KEY='dasan-bookmate-operator-v1';
 export function isOperator(id:string,name?:string){
+ if(remoteEnabled())return remoteMember()?.studentId===id&&remoteMember()?.role==='operator';
  if(id!==LOCAL_ADMIN_ID)return false;
  if(name!==undefined)return name.trim()===LOCAL_ADMIN_NAME;
  try{return JSON.parse(localStorage.getItem('dasan-bookmate-members-v1')||'{}')[id]?.name===LOCAL_ADMIN_NAME}catch{return false}
 }
-export const canOperate=(id:string)=>isOperator(id)&&localStorage.getItem('dasan-bookmate-current-member-v1')===id;
+export const canOperate=(id:string)=>isOperator(id)&&(remoteEnabled()||localStorage.getItem('dasan-bookmate-current-member-v1')===id);
 export function assertOperator(id:string){if(!canOperate(id))throw new Error('운영자만 변경할 수 있어요.')}
 export function postCohort(post:Pick<Post,'cohortId'>){return post.cohortId||DEFAULT_COHORT_ID}
 function initialState():OperatorState{let participants:string[]=[];try{const posts=JSON.parse(localStorage.getItem('dasan-bookmate-board-v1')||'{}').posts||[];participants=[...new Set<string>(posts.filter((p:Post)=>p.owner==='local'&&['reading','mission'].includes(p.type)&&postCohort(p)===DEFAULT_COHORT_ID&&/^\d{3,12}$/.test(p.ownerId||'')).map((p:Post)=>p.ownerId!))]}catch{/* No legacy board. */}
@@ -26,9 +28,9 @@ function normalized(input:OperatorState):OperatorState{
  const menus={...defaults.site.menus},descriptions={...defaults.site.descriptions};for(const key of Object.keys(menus) as (keyof typeof menus)[])menus[key]=text(input.site.menus[key]??defaults.site.menus[key],24);for(const key of Object.keys(descriptions) as (keyof typeof descriptions)[])descriptions[key]=text(input.site.descriptions[key],500,true);
  return{version:1,defaultCohortId:(cohorts.find(c=>c.id===input.defaultCohortId&&!c.archived)??cohorts.find(c=>!c.archived)??cohorts[0]).id,boardForm:normalizeBoardForm(input.boardForm),site:{title:text(input.site.title,40),menus,footer:text(input.site.footer,240,true),descriptions},cohorts};
 }
-export function loadOperatorState():OperatorState{try{const raw=localStorage.getItem(OPERATOR_KEY);return raw?normalized(JSON.parse(raw)):initialState()}catch{return initialState()}}
+export function loadOperatorState():OperatorState{if(remoteEnabled())return remoteSettings()??initialState();try{const raw=localStorage.getItem(OPERATOR_KEY);return raw?normalized(JSON.parse(raw)):initialState()}catch{return initialState()}}
 export interface OperatorRepository{load():Promise<OperatorState>;save(actorId:string,state:OperatorState):Promise<OperatorState>}
-export const operatorRepository:OperatorRepository={async load(){return loadOperatorState()},async save(actor,state){assertOperator(actor);const clean=normalized(state);localStorage.setItem(OPERATOR_KEY,JSON.stringify(clean));return clean}};
-export async function joinCohort(studentId:string,cohortId:string){if(!/^\d{3,12}$/.test(studentId)||localStorage.getItem('dasan-bookmate-current-member-v1')!==studentId)throw new Error('현재 로그인한 학번으로 참여해 주세요.');registerSubmission(studentId,cohortId);return loadOperatorState()}
+export const operatorRepository:OperatorRepository={async load(){return remoteEnabled()?remoteOperator.load():loadOperatorState()},async save(actor,state){if(remoteEnabled())return remoteOperator.save(actor,state);assertOperator(actor);const clean=normalized(state);localStorage.setItem(OPERATOR_KEY,JSON.stringify(clean));return clean}};
+export async function joinCohort(studentId:string,cohortId:string){if(remoteEnabled())return remoteOperator.join(cohortId);if(!/^\d{3,12}$/.test(studentId)||localStorage.getItem('dasan-bookmate-current-member-v1')!==studentId)throw new Error('현재 로그인한 학번으로 참여해 주세요.');registerSubmission(studentId,cohortId);return loadOperatorState()}
 export function registerSubmission(studentId:string,cohortId:string){if(isOperator(studentId))return;const state=loadOperatorState();const cohort=state.cohorts.find(c=>c.id===cohortId);if(!cohort||cohort.archived)throw new Error('현재 글을 남길 수 없는 기수예요.');if(!cohort.participantIds.includes(studentId)){cohort.participantIds.push(studentId);localStorage.setItem(OPERATOR_KEY,JSON.stringify(state))}}
 export function evaluateCompletion(cohort:Cohort,posts:Post[],studentId:string){const eligible=posts.filter(p=>postCohort(p)===cohort.id&&p.owner==='local'&&p.ownerId===studentId&&p.body.trim());const weeks=cohort.requiredWeeks.map(week=>({week,reading:eligible.some(p=>p.week===week&&p.type==='reading'),mission:eligible.some(p=>p.week===week&&p.type==='mission')}));const submitted=weeks.reduce((n,w)=>n+Number(w.reading)+Number(w.mission),0),total=weeks.length*2;return{complete:cohort.participantIds.includes(studentId)&&total>0&&submitted===total,submitted,total,weeks}}

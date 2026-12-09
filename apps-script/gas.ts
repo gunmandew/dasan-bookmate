@@ -1,0 +1,52 @@
+import {createBookmateBackend,type BackendHost,type Database,passwordCrypto} from './backend';
+// Apps Script globals are provided by the V8 runtime, never by the browser bundle.
+declare const SpreadsheetApp:any,Sheets:any,PropertiesService:any,Session:any,LockService:any,Utilities:any,DriveApp:any,HtmlService:any;
+const ARRAY_TABLES=['members','tokens','failures','personal','posts','guestbook','comments','requests','garbagePhotos'] as const;
+const TABLES=[...ARRAY_TABLES,'settings'] as const;
+export function encodeDatabaseRows(db:Database):[string,string,number,string][]{const rows:[string,string,number,string][]=[],counts:Record<string,number>={};for(const table of TABLES){const records=table==='settings'?[db.settings]:db[table];counts[table]=records.length;records.forEach((record,index)=>{const json=JSON.stringify(record),chunks=Math.ceil(json.length/35000);for(let i=0;i<chunks;i++)rows.push([table,`${index}/${chunks}`,i,json.slice(i*35000,(i+1)*35000)])})}return[['meta','0/1',0,JSON.stringify({version:1,counts})],...rows]}
+export function decodeDatabaseRows(rows:unknown[][]):Database{const metadata=rows.find(r=>r[0]==='meta');if(!metadata||typeof metadata[3]!=='string')throw Error('Missing database manifest');const manifest=JSON.parse(metadata[3]);if(manifest.version!==1)throw Error('Unsupported database version');const db:any={version:1};for(const table of TABLES){const count=manifest.counts[table];if(!Number.isSafeInteger(count)||count<0)throw Error('Invalid record count');const records:any[]=[];for(let i=0;i<count;i++){const chunks=rows.filter(r=>r[0]===table&&typeof r[1]==='string'&&(r[1] as string).startsWith(`${i}/`));const total=Number(String(chunks[0]?.[1]).split('/')[1]);if(!Number.isSafeInteger(total)||total<1||chunks.length!==total)throw Error('Incomplete database record');chunks.sort((a,b)=>Number(a[2])-Number(b[2]));if(chunks.some((r,j)=>r[2]!==j||r[1]!==`${i}/${total}`||typeof r[3]!=='string'||r[3].length>35000))throw Error('Corrupt database record');records.push(JSON.parse(chunks.map(r=>r[3]).join('')))}db[table]=table==='settings'?records[0]:records}if(!db.settings)throw Error('Missing settings');return db as Database}
+const KEYS={sheet:'BOOKMATE_DATABASE_ID',folder:'BOOKMATE_PHOTO_ROOT_ID',owner:'BOOKMATE_OWNER_EMAIL',password:'BOOKMATE_INITIAL_PASSWORD',name:'BOOKMATE_OPERATOR_NAME',nickname:'BOOKMATE_OPERATOR_NICKNAME',resetStudent:'BOOKMATE_RESET_STUDENT_ID',resetPassword:'BOOKMATE_RESET_PASSWORD'};
+function properties_(){return PropertiesService.getScriptProperties()}
+function owner_(){const active=Session.getActiveUser().getEmail(),effective=Session.getEffectiveUser().getEmail(),configured=properties_().getProperty(KEYS.owner);if(!active||!effective||active!==effective||(configured&&active!==configured))throw Error('Only the script owner may run this helper');return effective}
+function database_(){const sheetId=properties_().getProperty(KEYS.sheet);if(!sheetId)throw Error('Server is not configured');return SpreadsheetApp.openById(sheetId).getSheets()[0]}
+function privateFile_(file:any){file.setSharing(DriveApp.Access.PRIVATE,DriveApp.Permission.NONE);return file}
+function photoFolder_(cohortId:string){const rootId=properties_().getProperty(KEYS.folder);if(!rootId)throw Error('Private photo storage is not configured');const root=DriveApp.getFolderById(rootId),safe=cohortId.replace(/[^a-zA-Z0-9_-]/g,'_');const folders=root.getFoldersByName(safe);return folders.hasNext()?folders.next():root.createFolder(safe)}
+export function createGasHost_():BackendHost{return{
+ now:()=>Date.now(),crypto:passwordCrypto,
+ randomBytes:n=>{const values:number[]=[];while(values.length<n){const uuid=Utilities.getUuid().replace(/-/g,'');for(let i=0;i<uuid.length&&values.length<n;i+=2)values.push(parseInt(uuid.slice(i,i+2),16))}return new Uint8Array(values)},
+ assertOwner:owner_,
+ withLock:fn=>{const lock=LockService.getScriptLock();if(!lock.tryLock(30000))throw Error('Server busy');try{return fn()}finally{lock.releaseLock()}},
+ read:()=>{if(!properties_().getProperty(KEYS.sheet))return null;const sheet=database_();if(!sheet.getLastRow())return null;return decodeDatabaseRows(sheet.getRange(1,1,sheet.getLastRow(),4).getValues())},
+ write:db=>{const sheet=database_(),rows=encodeDatabaseRows(db),last=Math.max(rows.length,sheet.getLastRow()),requests:any[]=[];if(last>sheet.getMaxRows())requests.push({updateSheetProperties:{properties:{sheetId:sheet.getSheetId(),gridProperties:{rowCount:last}},fields:'gridProperties.rowCount'}});requests.push({updateCells:{range:{sheetId:sheet.getSheetId(),startRowIndex:0,endRowIndex:last,startColumnIndex:0,endColumnIndex:4},rows:rows.map(r=>({values:r.map(v=>({userEnteredValue:typeof v==='number'?{numberValue:v}:{stringValue:v}}))})),fields:'userEnteredValue'}});Sheets.Spreadsheets.batchUpdate({requests},sheet.getParent().getId())},
+ decodeBase64:s=>new Uint8Array(Utilities.base64Decode(s).map((n:number)=>(n+256)%256)),
+ encodeBase64:b=>Utilities.base64Encode(Array.from(b,n=>n>127?n-256:n)),
+ createPhoto:(bytes,mime,cohortId)=>{const blob=Utilities.newBlob(Array.from(bytes,n=>n>127?n-256:n),mime,`photo-${Utilities.getUuid()}`);const file=photoFolder_(cohortId).createFile(blob);try{privateFile_(file);return file.getId()}catch(e){file.setTrashed(true);throw e}},
+ readPhoto:id=>{const file=DriveApp.getFileById(id),blob=file.getBlob();return{bytes:new Uint8Array(blob.getBytes().map((n:number)=>(n+256)%256)),mime:blob.getContentType()}},
+ deletePhoto:id=>{try{DriveApp.getFileById(id).setTrashed(true)}catch(e){if(!String(e).includes('No item with the given ID'))throw e}},
+}}
+// Sole public RPC entry: request.action is still checked by the core whitelist.
+export function bookmate(request:any){return createBookmateBackend(createGasHost_()).bookmate(request)}
+export function doGet(){return HtmlService.createHtmlOutputFromFile('Index').setTitle('다산의 서재')}
+// Run these ONLY in the Apps Script editor. Trailing underscores prevent google.script.run access.
+export function setup_(){
+ const owner=owner_(),props=properties_(),lock=LockService.getScriptLock();if(!lock.tryLock(30000))throw Error('Server busy');
+ let spreadsheet:any,folder:any;
+ try{
+  if(props.getProperty(KEYS.sheet))throw Error('Already configured; use resetPassword_ for account recovery');
+  const secret=props.getProperty(KEYS.password),name=props.getProperty(KEYS.name);
+  if(!secret||secret.length<12||!name)throw Error('Set BOOKMATE_INITIAL_PASSWORD and BOOKMATE_OPERATOR_NAME in private Script Properties first');
+  spreadsheet=SpreadsheetApp.create('Bookmate private database');folder=DriveApp.createFolder('Bookmate private photos');
+  privateFile_(DriveApp.getFileById(spreadsheet.getId()));folder.setSharing(DriveApp.Access.PRIVATE,DriveApp.Permission.NONE);
+  props.setProperties({[KEYS.sheet]:spreadsheet.getId(),[KEYS.folder]:folder.getId(),[KEYS.owner]:owner});
+  // The resource transaction already holds the script lock.
+  const host=createGasHost_();host.withLock=fn=>fn();
+  createBookmateBackend(host).setup_({name,nickname:props.getProperty(KEYS.nickname)||'',password:secret});
+  props.deleteProperty(KEYS.password);return{configured:true};
+ }catch(e){
+  if(spreadsheet){props.deleteProperty(KEYS.sheet);DriveApp.getFileById(spreadsheet.getId()).setTrashed(true)}
+  if(folder){props.deleteProperty(KEYS.folder);folder.setTrashed(true)}
+  throw e;
+ }finally{lock.releaseLock()}
+}
+export function resetPassword_(){owner_();const props=properties_(),secret=props.getProperty(KEYS.resetPassword),studentId=props.getProperty(KEYS.resetStudent)||'20250105';if(!secret)throw Error('Set BOOKMATE_RESET_PASSWORD and optionally BOOKMATE_RESET_STUDENT_ID in private Script Properties first');const result=createBookmateBackend(createGasHost_()).resetPassword_(studentId,secret);props.deleteProperty(KEYS.resetPassword);props.deleteProperty(KEYS.resetStudent);return result}
+

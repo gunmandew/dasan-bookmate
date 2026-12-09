@@ -1,16 +1,17 @@
+import {remoteEnabled,remoteAuth,remoteLibrary,remoteRpc} from './remote';
 import {postInputError,resolveBoardForm} from './board-form';
 import {validMemoPage} from './exchange';
 import {randomKoriId,validKoriId} from './kori';
 import {canOperate,assertOperator,postCohort,loadOperatorState,registerSubmission} from './operator';
 import {loadState,SEED,STORAGE_KEY,type State} from './data';
-export type Member={studentId:string;name:string;nickname:string};
-export interface AuthRepository{enter(input:Member):Promise<Member>;current():Promise<Member|null>;leave():Promise<void>}
-export interface LibraryRepository{load(member:Member):Promise<State>;save(studentId:string,state:State):Promise<void>}
+export type Member={studentId:string;name:string;nickname:string;role?:'student'|'operator'};
+export interface AuthRepository{enter(input:Member&{password?:string}):Promise<Member>;current():Promise<Member|null>;leave():Promise<void>;update?(nickname:string):Promise<Member>}
+export interface LibraryRepository{load(member:Member):Promise<State>;save(studentId:string,state:State,basis?:State):Promise<void>}
 export const MEMBERS_KEY='dasan-bookmate-members-v1',CURRENT_MEMBER_KEY='dasan-bookmate-current-member-v1',LEGACY_OWNER_KEY='dasan-bookmate-legacy-owner-v1',SHARED_BOARD_KEY='dasan-bookmate-board-v1';
 export const memberStateKey=(id:string)=>`${STORAGE_KEY}:student:${id}`;
 export function normalizeMemberInput(input:Member):Member{const studentId=input.studentId.normalize('NFKC').trim().toLowerCase(),name=input.name.trim(),nickname=input.nickname.trim();if(!/^\d{3,12}$/.test(studentId))throw new Error('학번은 숫자 3~12자리로 입력해 주세요.');if(!name||name.length>30)throw new Error('이름을 30자 이내로 입력해 주세요.');if(nickname.length>16)throw new Error('닉네임을 16자 이내로 입력해 주세요.');return{studentId,name,nickname}}
 function members():Record<string,Member>{try{const raw=JSON.parse(localStorage.getItem(MEMBERS_KEY)||'{}');const result:Record<string,Member>={};for(const value of Object.values(raw)){try{const member=normalizeMemberInput(value as Member);result[member.studentId]=member}catch{/* Ignore malformed profiles. */}}return result}catch{return{}}}
-export const memberDirectory={async list(actorId:string){assertOperator(actorId);return Object.values(members())}};
+export const memberDirectory={async list(actorId:string){if(remoteEnabled())return remoteRpc<Member[]>('member.list');assertOperator(actorId);return Object.values(members())}};
 export const localMembers:AuthRepository={
  async enter(input){const member=normalizeMemberInput(input);const all=members();if(!Object.keys(all).length&&!localStorage.getItem(LEGACY_OWNER_KEY))localStorage.setItem(LEGACY_OWNER_KEY,member.studentId);all[member.studentId]=member;localStorage.setItem(MEMBERS_KEY,JSON.stringify(all));localStorage.setItem(CURRENT_MEMBER_KEY,member.studentId);return member},
  async current(){const id=localStorage.getItem(CURRENT_MEMBER_KEY);return id?members()[id]??null:null},
@@ -35,7 +36,7 @@ export const localLibrary:LibraryRepository={
   safe.posts=mergeOwned(shared.posts,safe.posts,studentId);safe.guestbook=mergeOwned(shared.guestbook,safe.guestbook,studentId).sort((a,b)=>b.createdAt-a.createdAt);const writes:[[string,string],[string,string]]=[[memberStateKey(studentId),JSON.stringify(safe)],[SHARED_BOARD_KEY,JSON.stringify({...structuredClone(SEED),posts:safe.posts,guestbook:safe.guestbook})]];const previous=writes.map(([key])=>({key,value:localStorage.getItem(key)}));try{for(const [key,value]of writes)localStorage.setItem(key,value)}catch{for(const old of previous){if(localStorage.getItem(old.key)!==old.value){try{if(old.value===null)localStorage.removeItem(old.key);else localStorage.setItem(old.key,old.value)}catch{/* Preserve recoverable copies if storage itself is unavailable. */}}}throw new Error('기록을 저장하지 못했어요. 다시 시도해 주세요.')}}
 };
 // Replace these implementations with remote adapters; components depend on contracts above.
-export const authRepository:AuthRepository=localMembers;
-export const libraryRepository:LibraryRepository=localLibrary;
+export const authRepository:AuthRepository={enter:input=>remoteEnabled()?remoteAuth.enter(input):localMembers.enter(input),current:()=>remoteEnabled()?remoteAuth.current():localMembers.current(),leave:()=>remoteEnabled()?remoteAuth.leave():localMembers.leave(),update:async nickname=>{if(remoteEnabled())return remoteAuth.update(nickname);const current=await localMembers.current();if(!current)throw new Error('로그인을 확인해 주세요.');return localMembers.enter({...current,nickname})}};
+export const libraryRepository:LibraryRepository={load:async member=>{if(!remoteEnabled())return localLibrary.load(member);const state=await remoteLibrary.load(member);if(!validKoriId(state.profile.koriId))state.profile.koriId=randomKoriId();return state},save:(id,state,basis)=>remoteEnabled()?remoteLibrary.save(id,state,basis):localLibrary.save(id,state)};
 export type BookEdition={isbn:string;title:string;authors:string[];pageCount:number|null;heightMm:number|null;widthMm:number|null;thicknessMm:number|null;coverUrl:string|null;source:string;dimensionsVerified:boolean};
 export interface BookCatalogProvider{search(query:string):Promise<BookEdition[]>;getEdition(isbn:string):Promise<BookEdition|null>}
