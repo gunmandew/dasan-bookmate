@@ -21,7 +21,7 @@ export async function listComments(postId:string):Promise<PostComment[]>{
 export async function addComment(input:Omit<PostComment,'id'|'createdAt'>):Promise<PostComment>{
  const error=commentError(input.body,!!input.photo);if(error)throw new Error(error);
  if(!input.authorId||!canCommentOnPost(input.postId,input.authorId))throw new Error('현재 이 게시글에 댓글을 남길 수 없어요.');
- const comment={...input,body:input.body.trim(),author:input.author.trim().slice(0,16)||'책숲지기',id:crypto.randomUUID(),createdAt:Date.now()};
+ const comment={...input,body:input.body.trim(),author:input.author.trim().slice(0,30)||'책숲지기',id:crypto.randomUUID(),createdAt:Date.now()};
  const db=await openDB();return new Promise((resolve,reject)=>{const tx=db.transaction(['comments','deletedPosts'],'readwrite');let failure:unknown;const req=tx.objectStore('deletedPosts').get(input.postId);
  req.onsuccess=()=>{try{if(req.result)throw new Error('삭제된 게시글에는 댓글을 남길 수 없어요.');tx.objectStore('comments').add(comment)}catch(error){failure=error;tx.abort()}};
  tx.oncomplete=()=>resolve(comment);tx.onabort=()=>reject(failure||tx.error||new Error('댓글 저장이 취소됐어요.'));tx.onerror=()=>reject(tx.error)});

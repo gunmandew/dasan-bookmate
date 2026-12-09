@@ -19,7 +19,7 @@ export class FrontBoards{
  if(!i){
  const posts=[...content.posts.filter(p=>p.type==='notice'),...content.posts.filter(p=>p.type!=='notice').sort((a,b)=>b.createdAt-a.createdAt)].slice(0,3);
  if(!posts.length){c.fillStyle='#eadcbb';c.font='36px "Malgun Gothic",sans-serif';c.fillText('아직 게시글이 없어요.',80,350)}
- for(const [index,p]of posts.entries()){const y=225+index*211;c.fillStyle='#f4ecd8';c.fillRect(65,y,1470,185);c.fillStyle='#916e46';c.font='24px "Malgun Gothic",sans-serif';c.fillText(p.type==='notice'?'공지':`${p.week}주차 · ${p.type==='mission'?'미션':'독서 기록'}`,95,y+42);c.fillStyle='#384e3e';c.font='bold 38px "Malgun Gothic",sans-serif';lines(c,p.title,95,y+100,1390,42,1);c.font='26px "Malgun Gothic",sans-serif';c.fillStyle='#69735c';lines(c,p.body,95,y+150,1390,30,1)}
+ for(const [index,p]of posts.entries()){const y=225+index*211;c.fillStyle='#f4ecd8';c.fillRect(65,y,1470,185);c.fillStyle='#916e46';c.font='24px "Malgun Gothic",sans-serif';c.fillText(p.type==='notice'||p.type==='prompt'?'공지':`${p.week}주차 · ${p.type==='mission'?'미션':'인증'}`,95,y+42);c.fillStyle='#384e3e';c.font='bold 38px "Malgun Gothic",sans-serif';lines(c,p.title,95,y+100,1390,42,1);c.font='26px "Malgun Gothic",sans-serif';c.fillStyle='#69735c';lines(c,p.body,95,y+150,1390,30,1)}
  c.fillStyle='#decda7';c.font='27px "Malgun Gothic",sans-serif';c.fillText('가까이 다가가 E · 게시판 열기',80,925);
  }else{
  const goal=normalizeGoalHours(content.goalHours)*3600;const ratio=Math.min(1,content.seconds/goal);c.font='28px "Malgun Gothic",sans-serif';c.fillText(`나의 이번 주 · 목표 ${content.goalHours}시간`,80,235);c.font='bold 52px "Malgun Gothic",sans-serif';c.fillText(clock(content.seconds),80,300);
