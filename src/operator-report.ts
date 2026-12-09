@@ -9,7 +9,7 @@ export async function collectOperatorReport(actorId:string,cohortId:string,inclu
  assertOperator(actorId);
  const cohort=loadOperatorState().cohorts.find(c=>c.id===cohortId);if(!cohort)throw new Error('보고할 기수를 선택해 주세요.');
  const people=await memberDirectory.list(actorId);assertOperator(actorId);
- const allPosts=loadState(SHARED_BOARD_KEY).posts.filter(p=>postCohort(p)===cohort.id);
+ const allPosts=loadState(SHARED_BOARD_KEY).posts.filter(p=>p.scope!=='library'&&postCohort(p)===cohort.id);
  const ids=[...new Set([...cohort.participantIds,...allPosts.filter(p=>p.owner==='local'&&['reading','mission'].includes(p.type)&&p.ownerId&&!isOperator(p.ownerId)&&/^\d{3,12}$/.test(p.ownerId)).map(p=>p.ownerId!)])];
  const sessions:OperatorReport['sessions']=[];
  const students=ids.map(studentId=>{const person=people.find(m=>m.studentId===studentId);const own=loadState(memberStateKey(studentId)).sessions.filter(s=>(s.cohortId||'cohort-default')===cohort.id&&(!s.studentId||s.studentId===studentId));const nickname=person?.nickname||'미등록';sessions.push(...own.map(s=>({...s,studentId,nickname})));return{studentId,name:person?.name||'미등록',nickname,seconds:own.reduce((n,s)=>n+s.seconds,0),...evaluateCompletion(cohort,allPosts,studentId)}});
