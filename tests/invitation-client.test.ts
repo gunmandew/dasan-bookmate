@@ -23,7 +23,7 @@ it('surfaces server issuance errors and prevents student-side issuing',async()=>
  bridge('operator',true);const {remoteAuth}=await import('../src/remote');const {invitationRepository}=await import('../src/repositories');await remoteAuth.enter({studentId:'20250105',name:'운영자',nickname:'사서',password:'operator-password'});await expect(invitationRepository.issue('20250105','123')).rejects.toThrow('이미 가입한 학번');
  await expect(invitationRepository.issue('123','456')).rejects.toThrow('운영자만');
 });
-it('shows a first-signup-only optional invitation field on remote entry and keeps local entry unchanged',async()=>{
- bridge();const {MemberEntry}=await import('../src/MemberEntry');const remote=renderToStaticMarkup(createElement(MemberEntry,{onEnter:async()=>{}}));expect(remote).toContain('초대 코드');expect(remote).toContain('가입 명단의 학번으로 처음 입장하면 계정이 만들어져요.');expect(remote).toContain('처음 가입할 때만 입력');
+it('shows open registration and password recovery without an invitation field',async()=>{
+ bridge();const {MemberEntry}=await import('../src/MemberEntry');const remote=renderToStaticMarkup(createElement(MemberEntry,{onEnter:async()=>{}}));expect(remote).not.toContain('초대 코드');expect(remote).toContain('학번·이름·비밀번호로 처음 입장하면 계정이 만들어져요.');expect(remote).toContain('비밀번호를 잊었어요');
  vi.stubGlobal('window',{});const local=renderToStaticMarkup(createElement(MemberEntry,{onEnter:async()=>{}}));expect(local).not.toContain('초대 코드');
 });

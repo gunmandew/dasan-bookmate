@@ -1,5 +1,26 @@
 import {it,expect} from 'vitest';
 import {createBookmateBackend,createMemoryHost,passwordCrypto} from '../apps-script/backend';
+it('assigns a new student a reusable starting coat and persists a different palette choice',()=>{
+ const host=createMemoryHost({
+  crypto:{password:(p,s)=>passwordCrypto.hash(p+s),hash:passwordCrypto.hash},
+  randomBytes:n=>n===1?Uint8Array.of(7):crypto.getRandomValues(new Uint8Array(n)),
+ });
+ const api=createBookmateBackend(host);
+ api.setup_({name:'Owner',password:'owner-password'});
+ const call=(action:string,payload:Record<string,unknown>={},token?:string)=>{
+  const result=api.bookmate({action,payload,token});
+  if(!result.ok)throw Error(result.error.message);
+  return result.data;
+ };
+ const credentials={studentId:'123',name:'Alice',password:'password8'};
+ const {token}=call('auth.enter',credentials);
+ const {state,revision}=call('library.load',{},token);
+ expect(state.profile.color).toBe('#8876a4');
+ expect(call('library.load',{},call('auth.enter',credentials).token).state.profile.color).toBe('#8876a4');
+ state.profile.color='#c8899d';
+ call('library.save',{personal:state,expectedRevision:revision},token);
+ expect(call('library.load',{},token).state.profile.color).toBe('#c8899d');
+});
 it('allows batch-approved signups and protects single-use password resets for existing students',()=>{
  const {rpc,op,host}=fixture();
  expect(rpc('operator.allowStudents',{studentIds:['123','456','123']},op.token).data).toEqual(['123','456']);
@@ -20,10 +41,10 @@ it('allows batch-approved signups and protects single-use password resets for ex
  expect(rpc('auth.enter',credentials).ok).toBe(false);
  expect(rpc('auth.enter',replacement).ok).toBe(true);
  expect(rpc('operator.removeAllowed',{studentId:'456'},op.token).ok).toBe(true);
- expect(rpc('auth.enter',{studentId:'456',name:'Bob',password:'password8'}).ok).toBe(false);
+ expect(rpc('auth.enter',{studentId:'456',name:'Bob',password:'password8'}).ok).toBe(true);
 });
 function fixture(){let now=1_000_000;const host=createMemoryHost({now:()=>now,crypto:{password:(p,s)=>passwordCrypto.hash(p+s),hash:passwordCrypto.hash}});const api=createBookmateBackend(host);api.setup_({name:'Owner',password:'owner-password'});const rpc=(action:string,payload:any={},token?:string)=>api.bookmate({action,payload,token}) as any;const op=rpc('auth.enter',{studentId:'20250105',name:'Owner',password:'owner-password'}).data;const invite=(studentId:string)=>rpc('invite.issue',{studentId},op.token).data?.code;const enter=(studentId:string,name:string,inviteCode=invite(studentId))=>rpc('auth.enter',{studentId,name,password:'password8',inviteCode}).data;return{api,host,rpc,op,invite,enter,now:(value:number)=>{now=value}}}
-it('requires a valid ID-bound single-use invite only for account creation and stores no raw invite',()=>{const {rpc,op,invite,enter,host}=fixture();expect(rpc('auth.enter',{studentId:'123',name:'Alice',password:'password8'}).error?.code).toBe('INVITE_REQUIRED');const code=invite('123');expect(typeof code).toBe('string');expect(JSON.stringify(host.inspect())).not.toContain(code);expect(rpc('auth.enter',{studentId:'456',name:'Bob',password:'password8',inviteCode:code}).error?.code).toBe('INVITE_INVALID');const a=enter('123','Alice',code);expect(a.member.studentId).toBe('123');expect(rpc('auth.enter',{studentId:'123',name:'Alice',password:'password8'}).ok).toBe(true);expect(rpc('invite.issue',{studentId:'789'},a.token).error?.code).toBe('FORBIDDEN');expect(rpc('invite.issue',{studentId:'123'},op.token).error?.code).toBe('ALREADY_REGISTERED');expect(rpc('invite.issue',{studentId:'20250105'},op.token).ok).toBe(false);expect(host.inspect()!.invites).toHaveLength(0)});
+it('allows no-code signup and validates legacy invites only when supplied',()=>{const {rpc,op,invite,enter,host}=fixture();expect(rpc('auth.enter',{studentId:'321',name:'Guest',password:'password8'}).ok).toBe(true);const code=invite('123');expect(typeof code).toBe('string');expect(JSON.stringify(host.inspect())).not.toContain(code);expect(rpc('auth.enter',{studentId:'456',name:'Bob',password:'password8',inviteCode:code}).error?.code).toBe('INVITE_INVALID');const a=enter('123','Alice',code);expect(a.member.studentId).toBe('123');expect(rpc('auth.enter',{studentId:'123',name:'Alice',password:'password8'}).ok).toBe(true);expect(rpc('invite.issue',{studentId:'789'},a.token).error?.code).toBe('FORBIDDEN');expect(rpc('invite.issue',{studentId:'123'},op.token).error?.code).toBe('ALREADY_REGISTERED');expect(rpc('invite.issue',{studentId:'20250105'},op.token).ok).toBe(false);expect(host.inspect()!.invites).toHaveLength(0)});
 it('expires invites and invalidates replacement codes',()=>{const {rpc,invite,now}=fixture();const old=invite('123'),replacement=invite('123');expect(rpc('auth.enter',{studentId:'123',name:'Alice',password:'password8',inviteCode:old}).error?.code).toBe('INVITE_INVALID');now(1_000_000+86400001);expect(rpc('auth.enter',{studentId:'123',name:'Alice',password:'password8',inviteCode:replacement}).error?.code).toBe('INVITE_INVALID')});
 it('redacts foreign student IDs across posts, guests, comments, settings and ranking while preserving self/operator access',()=>{const {rpc,enter,op}=fixture();const a=enter('123','Alice'),b=enter('456','Bob');const personal={version:1,profile:{studentId:'123',nickname:'Alice'},sessions:[],active:null};expect(rpc('library.save',{personal,expectedRevision:0,posts:{put:[{id:'post',owner:'local',ownerId:'123',author:'Alice',week:1,type:'reading',title:'Title',body:'Text',createdAt:1}]},guestbook:{put:[{id:'guest',owner:'local',ownerId:'123',author:'Alice',body:'Hi',createdAt:1}]}},a.token).ok).toBe(true);rpc('comments.add',{postId:'post',body:'hi',requestId:'c'},a.token);const shared=rpc('library.shared',{},b.token).data;expect(shared.posts[0].ownerId).not.toBe('123');expect(shared.guestbook[0].ownerId).not.toBe('123');expect(shared.settings.cohorts[0].participantIds).toEqual([]);expect(rpc('comments.list',{postId:'post'},b.token).data[0].authorId).not.toBe('123');expect(rpc('library.shared',{},a.token).data.posts[0].ownerId).toBe('123');expect(rpc('operator.load',{},a.token).data.cohorts[0].participantIds).toEqual(['123']);expect(rpc('library.shared',{},op.token).data.posts[0].ownerId).toBe('123');expect(rpc('operator.load',{},op.token).data.cohorts[0].participantIds).toEqual(['123']);const rank=rpc('marathon.list',{},b.token).data.rows.find((r:any)=>r.nickname==='Alice');expect(rank.id).not.toBe(passwordCrypto.hash('123').slice(0,16));});
 it('syncs private temporary presence with server identity, expiry, validation and no persistent writes',()=>{const {rpc,host,enter,now}=fixture();const a=enter('123','Alice'),b=enter('456','Bob');let writes=0;const write=host.write;host.write=d=>{writes++;write(d)};const p={x:1,z:2,yaw:.5,color:'#344d81',seatId:'1-1',reading:true,bookTitle:'Book',id:'forged',nickname:'Spoof',studentId:'123'};expect(rpc('presence.sync',p).error?.code).toBe('AUTH_EXPIRED');expect(rpc('presence.sync',p,a.token).data).toEqual([]);const peers=rpc('presence.sync',{...p,x:3,reading:false},b.token).data;expect(peers).toHaveLength(1);expect(peers[0]).toMatchObject({nickname:'Alice',x:1,z:2,reading:true,bookTitle:'Book'});expect(peers[0].id).not.toBe('forged');expect(peers[0].id).not.toBe('123');expect(peers[0]).not.toHaveProperty('studentId');expect(rpc('presence.sync',{...p,x:NaN},a.token).error?.code).toBe('VALIDATION');now(1_000_000+45001);expect(rpc('presence.sync',p,b.token).data).toEqual([]);expect(writes).toBe(0)});

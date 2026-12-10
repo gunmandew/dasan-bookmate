@@ -32,6 +32,22 @@ var BookmateGas = (() => {
     setup_: () => setup_
   });
 
+  // src/kori-colors.ts
+  var COAT_COLORS = [
+    { name: "\uBE14\uB8E8", value: "#344d81" },
+    { name: "\uBC84\uAC74\uB514", value: "#7c3545" },
+    { name: "\uADF8\uB9B0", value: "#42624e" },
+    { name: "\uC610\uB85C", value: "#c4a25e" },
+    { name: "\uADF8\uB808\uC774", value: "#78838c" },
+    { name: "\uD551\uD06C", value: "#c8899d" },
+    { name: "\uC624\uB80C\uC9C0", value: "#bd7958" },
+    { name: "\uD37C\uD50C", value: "#8876a4" }
+  ];
+  var DEFAULT_COAT = COAT_COLORS[0].value;
+  function validCoatColor(value) {
+    return COAT_COLORS.some((color) => color.value === value);
+  }
+
   // node_modules/@noble/hashes/utils.js
   function isBytes(a) {
     return a instanceof Uint8Array || ArrayBuffer.isView(a) && a.constructor.name === "Uint8Array" && "BYTES_PER_ELEMENT" in a && a.BYTES_PER_ELEMENT === 1;
@@ -754,7 +770,7 @@ var BookmateGas = (() => {
     return { version: 1, members: [], allowedStudents: [], invites: [], tokens: [], failures: [], personal: [], posts: [], guestbook: [], comments: [], requests: [], settings: initialSettings(), garbagePhotos: [] };
   }
   function emptyPersonal(m) {
-    return { version: 1, profile: { studentId: m.studentId, name: m.name, nickname: author(m), color: "#344d81" }, posts: [], guestbook: [], sessions: [], active: null };
+    return { version: 1, profile: { studentId: m.studentId, name: m.name, nickname: author(m), color: m.initialCoat ?? DEFAULT_COAT }, posts: [], guestbook: [], sessions: [], active: null };
   }
   function cleanSettings(input) {
     const v = object(input), site = object(v.site), menus = object(site.menus), descriptions = object(site.descriptions);
@@ -798,7 +814,7 @@ var BookmateGas = (() => {
     }
     const active = v.active === null || v.active === void 0 ? null : cleanSession(v.active, m, true);
     const state = emptyPersonal(m);
-    state.profile.color = ["#344d81", "#7c3545", "#42624e"].includes(p.color) ? p.color : "#344d81";
+    state.profile.color = validCoatColor(p.color) ? p.color : previous.profile.color;
     if (typeof p.koriId === "string" && /^kori-[a-z-]+$/.test(p.koriId)) state.profile.koriId = p.koriId;
     state.sessions = [...historical.values()];
     state.active = active && !historical.has(active.id) ? active : null;
@@ -830,6 +846,7 @@ var BookmateGas = (() => {
     function createAccount(d, v, role) {
       const sid = student(v.studentId), salt = random(16);
       const m = { studentId: sid, name: text(v.name, 60, 1), nickname: v.nickname === void 0 ? "" : text(v.nickname, 30), role, salt, publicId: random(16), passwordHash: crypto2.password(password(v.password, role === "operator" ? 12 : 8), salt) };
+      if (role === "student") m.initialCoat = COAT_COLORS[host.randomBytes(1)[0] % COAT_COLORS.length].value;
       d.members.push(m);
       return m;
     }
@@ -981,8 +998,7 @@ var BookmateGas = (() => {
         } else {
           if (!account && sid === reserved || account && (!same(account.passwordHash, crypto2.password(pw, account.salt)) || account.name !== name)) rejected2("AUTH_INVALID", "\uD559\uBC88, \uC774\uB984, \uBE44\uBC00\uBC88\uD638\uB97C \uD655\uC778\uD574 \uC8FC\uC138\uC694.");
           if (!account) {
-            if (!d.allowedStudents.includes(sid) && !d.settings.cohorts.some((c) => !c.archived && c.participantIds.includes(sid))) {
-              if (typeof p.inviteCode !== "string" || !p.inviteCode.trim()) rejected2("INVITE_REQUIRED", "\uAC00\uC785 \uBA85\uB2E8\uC5D0 \uC5C6\uB294 \uD559\uBC88\uC774\uC5D0\uC694. \uC6B4\uC601\uC790\uC5D0\uAC8C \uD655\uC778\uD574 \uC8FC\uC138\uC694.");
+            if (p.inviteCode !== void 0 && !d.allowedStudents.includes(sid) && !d.settings.cohorts.some((c) => !c.archived && c.participantIds.includes(sid))) {
               const code = text(p.inviteCode, 128, 1);
               const invite = d.invites.find((i) => !i.purpose && i.studentId === sid && i.expiresAt > now && same(i.hash, crypto2.hash(code)));
               if (!invite) rejected2("INVITE_INVALID", "\uCD08\uB300 \uCF54\uB4DC\uC640 \uD559\uBC88\uC744 \uD655\uC778\uD574 \uC8FC\uC138\uC694.");
@@ -1178,7 +1194,7 @@ var BookmateGas = (() => {
       };
       const x = finite(p.x, -10, 20), z = finite(p.z, -10, 22), yaw = finite(p.yaw, -1e6, 1e6);
       if (typeof p.reading !== "boolean") fail("VALIDATION");
-      const color = ["#344d81", "#7c3545", "#42624e"].includes(p.color) ? p.color : "#344d81", seatId = p.seatId === null || p.seatId === void 0 ? null : text(p.seatId, 40);
+      const color = validCoatColor(p.color) ? p.color : DEFAULT_COAT, seatId = p.seatId === null || p.seatId === void 0 ? null : text(p.seatId, 40);
       if (seatId && !/^(?:[1-6]-[1-4]|beanbag-[1-4])$/.test(seatId)) fail("VALIDATION");
       const peer = { id: m.publicId, nickname: author(m), x, z, yaw, color, seatId, reading: p.reading, bookTitle: p.reading && p.bookTitle !== void 0 ? text(p.bookTitle, 200) : "" };
       let cached = [];

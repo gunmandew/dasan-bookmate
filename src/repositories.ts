@@ -1,3 +1,4 @@
+import {COAT_COLORS} from './kori-colors';
 import {remoteEnabled,remoteAuth,remoteLibrary,remoteRpc} from './remote';
 import {postInputError,resolveBoardForm} from './board-form';
 import {validMemoPage} from './exchange';
@@ -29,7 +30,7 @@ function writablePost(post:import('./data').Post|undefined,studentId:string){if(
 export function canCommentOnPost(postId:string,studentId:string){const post=loadState(SHARED_BOARD_KEY).posts.find(p=>p.id===postId);return !!post&&post.type!=='memo'&&writablePost(post,studentId)}
 export function canManagePost(postId:string,studentId:string){const post=loadState(SHARED_BOARD_KEY).posts.find(p=>p.id===postId);return !!post&&writablePost(post,studentId)&&(canOperate(studentId)||(post.owner==='local'&&post.ownerId===studentId))}
 export const localLibrary:LibraryRepository={
- async load(member){const key=memberStateKey(member.studentId);const legacy=localStorage.getItem(LEGACY_OWNER_KEY)===member.studentId&&!localStorage.getItem(key);let state=localStorage.getItem(key)?loadState(key):legacy?loadState():structuredClone(SEED);
+ async load(member){const key=memberStateKey(member.studentId);const legacy=localStorage.getItem(LEGACY_OWNER_KEY)===member.studentId&&!localStorage.getItem(key);const hasState=!!localStorage.getItem(key);let state=hasState?loadState(key):legacy?loadState():structuredClone(SEED);if(!hasState&&(!legacy||!localStorage.getItem(STORAGE_KEY)))state.profile.color=COAT_COLORS[Math.floor(Math.random()*COAT_COLORS.length)].value;
   if(legacy){state.posts=state.posts.map(p=>p.owner==='local'&&!p.ownerId?{...p,ownerId:member.studentId}:p);state.guestbook=state.guestbook.map(g=>g.owner==='local'&&!g.ownerId?{...g,ownerId:member.studentId}:g)}
   if(localStorage.getItem(SHARED_BOARD_KEY)){const shared=loadState(SHARED_BOARD_KEY);state={...state,posts:shared.posts,guestbook:shared.guestbook}}
   if(!validKoriId(state.profile.koriId))state.profile.koriId=randomKoriId();

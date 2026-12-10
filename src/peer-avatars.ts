@@ -4,7 +4,7 @@ import {BEANBAG_POSE} from './beanbag-pose';
 import {buildMascot} from './mascot';
 import type {Peer} from './presence';
 
-type Avatar={root:T.Group;body:T.Group;book:T.Group;legs:T.Mesh[];arms:T.Group[];coat:T.MeshPhysicalMaterial;label:HTMLDivElement;name:HTMLElement;title:HTMLElement;peer:Peer};
+type Avatar={root:T.Group;body:T.Group;book:T.Group;legs:T.Mesh[];arms:T.Group[];coat:T.MeshPhysicalMaterial;label:HTMLDivElement;name:HTMLElement;title:HTMLElement;peer:Peer;stride:number};
 
 /** Geometry and fixed materials are shared; each visitor owns only a coat and DOM label. */
 export class PeerAvatars{
@@ -22,7 +22,7 @@ export class PeerAvatars{
   const root=this.makeTemplate().clone(true),coat=this.templateCoat!.clone();root.traverse(o=>{if(o instanceof T.Mesh&&o.material===this.templateCoat)o.material=coat});
   const label=document.createElement('div');label.className='world-book-label peer-label';label.setAttribute('role','note');label.dataset.peerId=peer.id;label.hidden=true;
   const name=document.createElement('strong'),title=document.createElement('span');name.style.display=title.style.display='block';title.style.overflow='hidden';title.style.textOverflow='ellipsis';title.style.maxWidth='250px';label.append(name,title);this.host.append(label);this.scene.add(root);
-  const avatar:Avatar={root,body:root.getObjectByName('peer-body') as T.Group,book:root.getObjectByName('peer-book') as T.Group,legs:[0,1].map(i=>root.getObjectByName(`peer-leg-${i}`) as T.Mesh),arms:[0,1].map(i=>root.getObjectByName(`peer-arm-${i}`) as T.Group),coat,label,name,title,peer};
+  const avatar:Avatar={root,body:root.getObjectByName('peer-body') as T.Group,book:root.getObjectByName('peer-book') as T.Group,legs:[0,1].map(i=>root.getObjectByName(`peer-leg-${i}`) as T.Mesh),arms:[0,1].map(i=>root.getObjectByName(`peer-arm-${i}`) as T.Group),coat,label,name,title,peer,stride:0};
   const seat=ALL_SEATS.find(seat=>seat.id===peer.seatId);root.position.set(seat?.x??peer.x,seat&&seat.kind!=='beanbag'?.24:0,seat?.z??peer.z);this.avatars.set(peer.id,avatar);return avatar;
  }
  update(peers:Peer[]){
@@ -33,8 +33,25 @@ export class PeerAvatars{
   }
  }
  render(camera:T.Camera,dt:number,reduced:boolean){
-  const smoothing=reduced?1:1-Math.exp(-Math.max(0,dt)*12),labels:{x:number;y:number}[]=[];for(const avatar of this.avatars.values()){
-   const peer=avatar.peer;if(!ALL_SEATS.some(seat=>seat.id===peer.seatId)){avatar.root.position.x+=(peer.x-avatar.root.position.x)*smoothing;avatar.root.position.z+=(peer.z-avatar.root.position.z)*smoothing;avatar.root.position.y=0;const delta=Math.atan2(Math.sin(peer.yaw-avatar.root.rotation.y),Math.cos(peer.yaw-avatar.root.rotation.y));avatar.root.rotation.y+=delta*smoothing}
+  const frameSeconds=Math.max(0,Math.min(dt,.1));
+  const smoothing=reduced?1:1-Math.exp(-frameSeconds*3.5);
+  const labels:{x:number;y:number}[]=[];
+  for(const avatar of this.avatars.values()){
+   const peer=avatar.peer;
+   if(!peer.seatId){
+    const dx=peer.x-avatar.root.position.x,dz=peer.z-avatar.root.position.z;
+    const distance=Math.hypot(dx,dz);
+    const amount=distance<.015?1:smoothing;
+    avatar.root.position.x+=dx*amount;
+    avatar.root.position.z+=dz*amount;
+    avatar.root.position.y=0;
+    const delta=Math.atan2(Math.sin(peer.yaw-avatar.root.rotation.y),Math.cos(peer.yaw-avatar.root.rotation.y));
+    avatar.root.rotation.y+=delta*smoothing;
+    const strideWeight=reduced?0:Math.min(1,distance*2);
+    avatar.stride=(avatar.stride+distance*amount*5)% (2*Math.PI);
+    avatar.body.position.y=Math.abs(Math.sin(avatar.stride))*.05*strideWeight;
+    avatar.legs.forEach((leg,i)=>{leg.rotation.x=Math.sin(avatar.stride+i*Math.PI)*.48*strideWeight});
+   }
    avatar.body.updateWorldMatrix(true,false);this.anchor.set(0,2.42,0);avatar.body.localToWorld(this.anchor);this.anchor.project(camera);const visible=this.anchor.z>-1&&this.anchor.z<1&&Math.abs(this.anchor.x)<1&&Math.abs(this.anchor.y)<1;avatar.label.hidden=!visible;if(visible){const x=(this.anchor.x+1)*this.host.clientWidth/2;let y=(-this.anchor.y+1)*this.host.clientHeight/2;for(let tries=0;tries<labels.length&&labels.some(label=>Math.abs(label.x-x)<180&&Math.abs(label.y-y)<55);tries++)y-=58;labels.push({x,y});avatar.label.style.left=x+'px';avatar.label.style.top=y+'px'}
   }
  }

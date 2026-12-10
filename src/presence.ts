@@ -10,11 +10,13 @@ export type PresencePose = {
   bookTitle: string;
 };
 export type Peer = PresencePose & {id: string; nickname: string};
+const REFRESH_MS = 1500;
+const BACKGROUND_MS = 3500;
 
 export function syncRoomPresence(readPose: () => PresencePose, show: (peers: Peer[]) => void) {
   let stopped = false;
   let busy = false;
-  let delay = 6000;
+  let delay = REFRESH_MS;
   let timer: ReturnType<typeof setTimeout>;
   let expiry: ReturnType<typeof setTimeout>;
 
@@ -26,14 +28,14 @@ export function syncRoomPresence(readPose: () => PresencePose, show: (peers: Pee
       const peers = await remoteRpc<Peer[]>('presence.sync', readPose());
       if (stopped) return;
       show(peers);
-      delay = 6000;
+      delay = REFRESH_MS;
       clearTimeout(expiry);
       expiry = setTimeout(() => show([]), 45000);
     } catch {
       delay = Math.min(delay * 2, 30000);
     } finally {
       busy = false;
-      if (!stopped) timer = setTimeout(refresh, document.hidden ? 20000 : delay);
+      if (!stopped) timer = setTimeout(refresh, document.hidden ? Math.max(BACKGROUND_MS,delay) : delay);
     }
   }
   const resume = () => { if (!document.hidden) void refresh(); };
