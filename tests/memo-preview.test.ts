@@ -1,0 +1,7 @@
+import {expect,it} from 'vitest';
+import type {Post} from '../src/data';
+import {pickMemoPreview} from '../src/memo-preview';
+const memos:Post[]=Array.from({length:20},(_,i)=>({id:`memo-${i}`,type:'memo',owner:'local',author:'독자',week:1,title:'',body:'생각 '+i,pageNumber:i+1,createdAt:i}));
+it('shows six distinct memos without changing the input and keeps the same draw stable',()=>{const before=JSON.stringify(memos);const a=pickMemoPreview(memos,undefined,'draw-1');expect(a).toHaveLength(6);expect(new Set(a.map(p=>p.id)).size).toBe(6);expect(pickMemoPreview([...memos].reverse(),undefined,'draw-1').map(p=>p.id)).toEqual(a.map(p=>p.id));expect(JSON.stringify(memos)).toBe(before);expect(pickMemoPreview(memos,undefined,'draw-2').map(p=>p.id)).not.toEqual(a.map(p=>p.id))});
+it('never includes later pages or unspecified pages when a reading limit is set',()=>{const rows=[...memos,{...memos[0],id:'no-page',pageNumber:undefined},{...memos[0],id:'sample',owner:'sample'},{...memos[0],id:'weekly',type:'reading' as const}];const a=pickMemoPreview(rows,4,'seed');expect(a).toHaveLength(4);expect(a.every(p=>p.pageNumber!<=4)).toBe(true);expect(a.every(p=>p.type==='memo'&&p.owner!=='sample')).toBe(true);expect(pickMemoPreview(rows,0,'seed')).toEqual([])});
+it('handles fewer than six and deduplicates memo ids',()=>{expect(pickMemoPreview([],undefined,'s')).toEqual([]);expect(pickMemoPreview([memos[0],memos[0],memos[1]],undefined,'s')).toHaveLength(2)});

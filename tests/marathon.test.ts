@@ -2,9 +2,9 @@ import {expect,it,vi} from 'vitest';
 import {canMove,createSession,finishSession,nearbyStation,STATIONS} from '../src/core';
 import {weeklyMarathon,marathonRanking,normalizeGoalHours} from '../src/marathon';
 import {loadState,persist,SEED} from '../src/data';
-it('separates the front posts board from the opposite side hall of fame',()=>{
+it('places the narrower hall of fame beside the front posts board',()=>{
  const board=STATIONS.find(s=>s.id==='board')!;const race=STATIONS.find(s=>s.id==='marathon')!;
- expect(board.z).toBeLessThan(-7);expect(board.x).toBe(0);expect(race.x).toBeGreaterThan(10);expect(race.rotation).toBe(-Math.PI/2);
+ expect(board.z).toBeLessThan(-7);expect(board.x).toBe(0);expect(race.x).toBe(4.8);expect(race.rotation).toBe(0);expect(race.width).toBeLessThan(board.width);
  for(const s of [board,race]){expect(canMove(s.approach)).toBe(true);expect(nearbyStation(s.approach)?.id).toBe(s.id)}
  expect(canMove({x:0,z:-6.3})).toBe(true);
 });

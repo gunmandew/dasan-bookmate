@@ -4,10 +4,10 @@ import {clock,type Session} from './core';
 import {GOAL_HOURS,marathonRowProgress,weeklyMarathon,type MarathonSnapshot} from './marathon';
 import {marathonRepository} from './marathon-repository';
 
-export function MarathonPanel({sessions,active,now,nickname,koriId,goalHours,onGoal,description}:{sessions:Session[];active:Session|null;now:number;nickname:string;koriId?:string;goalHours:number;description?:string;onGoal:(hours:number)=>void}){
+export function MarathonPanel({sessions,active,now,nickname,koriId,goalHours,onGoal,description,onSnapshot}:{sessions:Session[];active:Session|null;now:number;nickname:string;koriId?:string;goalHours:number;description?:string;onSnapshot?:(snapshot:MarathonSnapshot)=>void;onGoal:(hours:number)=>void}){
  const race=weeklyMarathon(sessions,active,now,goalHours);const percent=Math.floor(race.percent);
  const request=useRef<Promise<MarathonSnapshot>|null>(null);const [snapshot,setSnapshot]=useState<MarathonSnapshot|null>(null);const [error,setError]=useState('');const [attempt,setAttempt]=useState(0);
- useEffect(()=>{let mounted=true;setError('');const pending=request.current??(request.current=marathonRepository.list());pending.then(value=>{if(mounted)setSnapshot(value)},()=>{if(mounted)setError('순위를 불러오지 못했어요. 다시 시도해 주세요.')});return()=>{mounted=false}},[attempt]);
+ useEffect(()=>{let mounted=true;setError('');const pending=request.current??(request.current=marathonRepository.list());pending.then(value=>{if(mounted){setSnapshot(value);onSnapshot?.(value)}},()=>{if(mounted)setError('순위를 불러오지 못했어요. 다시 시도해 주세요.')});return()=>{mounted=false}},[attempt]);
  const retry=()=>{request.current=null;setAttempt(n=>n+1)};const rank=snapshot?.rows??[];const leader=Math.max(0,...rank.map(row=>row.seconds));
  return <div className="marathon-panel"><div className="marathon-intro"><span className="marathon-week">{race.startDay.slice(5).replace('-','.')} — {race.endDay.slice(5).replace('-','.')} · 이번 주</span></div>
  <section className="marathon-course" aria-label="나의 주간 마라톤"><div className="marathon-course-top"><div><small>나의 이번 주</small><strong data-testid="marathon-time">{clock(race.seconds)}</strong></div><span className="marathon-completion">{percent}%</span></div>

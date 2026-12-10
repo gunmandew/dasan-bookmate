@@ -16,7 +16,7 @@ export const ALL_SEATS:Seat[]=[...SEATS,...BEANBAGS];
 export const SPAWN:Point={x:0,z:10.5};
 export const STATIONS=[
  {id:'board',label:SITE.menus.board,x:0,z:-7.4,rotation:0,width:5.6,depth:.4,approach:{x:0,z:-6.1}},
- {id:'marathon',label:'명예의 전당',x:15.2,z:-4.2,rotation:-Math.PI/2,width:3.6,depth:1.7,approach:{x:13.2,z:-4.2}},
+ {id:'marathon',label:'명예의 전당',x:4.8,z:-7.4,rotation:0,width:2.7,depth:.4,approach:{x:4.8,z:-6.2}},
  {id:'memos',label:SITE.menus.memos,x:-8.35,z:-4.2,rotation:Math.PI/2,width:4.6,depth:.4,approach:{x:-7,z:-4.2}},
  {id:'guest',label:SITE.menus.guest,x:10.8,z:1.5,rotation:-Math.PI/2,width:1.5,depth:1,approach:{x:9.8,z:1.5}},
  {id:'records',label:SITE.menus.records,x:11.7,z:10.5,rotation:-Math.PI/2,width:1.5,depth:1,approach:{x:10.7,z:10.5}},

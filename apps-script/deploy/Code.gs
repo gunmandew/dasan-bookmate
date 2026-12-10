@@ -656,7 +656,7 @@ var BookmateGas = (() => {
   var ALL_SEATS = [...SEATS, ...BEANBAGS];
   var STATIONS = [
     { id: "board", label: SITE.menus.board, x: 0, z: -7.4, rotation: 0, width: 5.6, depth: 0.4, approach: { x: 0, z: -6.1 } },
-    { id: "marathon", label: "\uBA85\uC608\uC758 \uC804\uB2F9", x: 15.2, z: -4.2, rotation: -Math.PI / 2, width: 3.6, depth: 1.7, approach: { x: 13.2, z: -4.2 } },
+    { id: "marathon", label: "\uBA85\uC608\uC758 \uC804\uB2F9", x: 4.8, z: -7.4, rotation: 0, width: 2.7, depth: 0.4, approach: { x: 4.8, z: -6.2 } },
     { id: "memos", label: SITE.menus.memos, x: -8.35, z: -4.2, rotation: Math.PI / 2, width: 4.6, depth: 0.4, approach: { x: -7, z: -4.2 } },
     { id: "guest", label: SITE.menus.guest, x: 10.8, z: 1.5, rotation: -Math.PI / 2, width: 1.5, depth: 1, approach: { x: 9.8, z: 1.5 } },
     { id: "records", label: SITE.menus.records, x: 11.7, z: 10.5, rotation: -Math.PI / 2, width: 1.5, depth: 1, approach: { x: 10.7, z: 10.5 } }
@@ -808,7 +808,7 @@ var BookmateGas = (() => {
     if (v.memoReadPages !== void 0) {
       const pages = object(v.memoReadPages);
       if (Object.keys(pages).length > 1e4) fail("VALIDATION");
-      state.memoReadPages = Object.fromEntries(Object.entries(pages).map(([k, n]) => [text(k, 120, 1), integer(n, 0, 1e7)]));
+      state.memoReadPages = Object.fromEntries(Object.entries(pages).map(([k, n]) => [text(k, 200, 1), integer(n, 0, 1e7)]));
     }
     return state;
   }
