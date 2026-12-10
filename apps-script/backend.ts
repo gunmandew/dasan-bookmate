@@ -92,7 +92,11 @@ export function createBookmateBackend(host:BackendHost){
     d.invites=d.invites.filter(i=>i.studentId!==sid);
    }
   }
-  d.failures=d.failures.filter(f=>f.key!==key);return issue(d,account!);
+  d.failures=d.failures.filter(f=>f.key!==key);
+  const auth=issue(d,account!);
+  if(p.includeLibrary!==true)return auth;
+  const library=publicResponse(d,{...stateFor(d,account!),settings:d.settings},account!);
+  return {...auth,library};
  }
  const m=authenticate(d,r.token);
  switch(r.action){
@@ -127,7 +131,9 @@ export function createBookmateBackend(host:BackendHost){
  }
  case 'invite.issue':{operator(m);const sid=student(p.studentId);if(sid===reserved)fail('FORBIDDEN');if(d.members.some(account=>account.studentId===sid))fail('ALREADY_REGISTERED','이미 등록한 학번이에요.');const code=random(16);d.invites=d.invites.filter(i=>i.studentId!==sid&&i.expiresAt>host.now());d.invites.push({studentId:sid,hash:crypto.hash(code),expiresAt:host.now()+86400000});return{code}}
  case 'presence.sync':return syncPresence(m,p);
- case 'auth.current':return member(m);
+ case 'auth.current':return p.includeLibrary===true
+  ? {member:member(m),library:{...stateFor(d,m),settings:d.settings}}
+  : member(m);
  case 'auth.leave':d.tokens=d.tokens.filter(t=>!same(t.hash,crypto.hash(r.token!)));return null;
  case 'auth.password':if(!same(m.passwordHash,crypto.password(password(p.oldPassword),m.salt)))fail('AUTH_INVALID');m.salt=random(16);m.passwordHash=crypto.password(password(p.newPassword,m.role==='operator'?12:8),m.salt);d.tokens=d.tokens.filter(t=>t.studentId!==m.studentId);return issue(d,m);
  case 'member.update':m.nickname=text(p.nickname,30);return member(m);

@@ -1,5 +1,19 @@
 import {it,expect} from 'vitest';
 import {createBookmateBackend,createMemoryHost,passwordCrypto} from '../apps-script/backend';
+it('can return a protected library snapshot with password login or session restore',()=>{
+ const {rpc,op}=fixture();
+ const settings=rpc('operator.load',{},op.token).data;
+ settings.cohorts[0].participantIds=['123','98654'];
+ expect(rpc('operator.save',{settings},op.token).ok).toBe(true);
+ const login=rpc('auth.enter',{studentId:'123',name:'Alice',password:'password8',includeLibrary:true});
+ expect(login.ok).toBe(true);
+ const {member,token,library}=login.data;
+ expect(library.revision).toBe(0);
+ expect(library.settings.cohorts[0].participantIds).toEqual(['123']);
+ expect(library.state.profile.studentId).toBe('123');
+ expect(rpc('auth.current',{includeLibrary:true},token).data).toEqual({member,library});
+ expect(rpc('auth.current',{includeLibrary:true}).ok).toBe(false);
+});
 it('assigns a new student a reusable starting coat and persists a different palette choice',()=>{
  const host=createMemoryHost({
   crypto:{password:(p,s)=>passwordCrypto.hash(p+s),hash:passwordCrypto.hash},

@@ -1,16 +1,16 @@
 import {COAT_COLORS} from './kori-colors';
 import {PasswordChange} from './PasswordChange';
-import {remoteEnabled,remoteSavedPosts} from './remote';
+import {enterRemoteLibrary,remoteEnabled,remoteSavedPosts,restoreRemoteLibrary} from './remote';
 import {syncRoomPresence} from './presence';
 import {initialCohortId,readingClubContext} from './cohort-books';
 import {finishReadingWithMemo} from './reading-end';
 import {ExchangeBoard} from './ExchangeBoard';
 import {KoriAvatar} from './KoriAvatar';
-import {randomKoriId,koriPortrait} from './kori';
+import {randomKoriId,koriPortrait,validKoriId} from './kori';
 import {OperatorPanel} from './OperatorPanel';
 import {operatorRepository,DEFAULT_COHORT_ID,joinCohort,isOperator,postCohort,type OperatorState} from './operator';
 import {MemberEntry} from './MemberEntry';
-import {authRepository,libraryRepository,type Member} from './repositories';
+import {authRepository,libraryRepository,type AuthInput,type Member} from './repositories';
 import {ReadingGarden} from './ReadingGarden';
 import {MarathonPanel} from './MarathonPanel';
 import {normalizeGoalHours,weeklyMarathon,type MarathonSnapshot} from './marathon';
@@ -26,12 +26,23 @@ import {Ambience} from './audio';
 import type {LibraryScene,SceneOptions} from './scene';
 import {ImmersiveView,type ViewPanel} from './ImmersiveView';
 type Panel=ViewPanel|null;
+async function loadEntry(input?:AuthInput){
+ if(remoteEnabled()){
+  const entry=await (input?enterRemoteLibrary(input):restoreRemoteLibrary());
+  if(entry&&!validKoriId(entry.initial.profile.koriId))entry.initial.profile.koriId=randomKoriId();
+  return entry;
+ }
+ const user=await (input?authRepository.enter(input):authRepository.current());
+ if(!user)return null;
+ const [initial,settings]=await Promise.all([libraryRepository.load(user),operatorRepository.load()]);
+ return {user,initial,settings};
+}
 export default function App(){
  const [session,setSession]=useState<{user:Member;initial:State;settings:OperatorState}|null>(null);const [booting,setBooting]=useState(true);const [error,setError]=useState('');
  useEffect(()=>{const expired=()=>{setSession(null);setError('로그인 시간이 만료됐어요. 다시 입장해 주세요.')};window.addEventListener('bookmate-session-expired',expired);return()=>window.removeEventListener('bookmate-session-expired',expired)},[]);
- useEffect(()=>{let cancelled=false;void(async()=>{try{const user=await authRepository.current();if(user){const initial=await libraryRepository.load(user);const settings=await operatorRepository.load();if(!cancelled)setSession({user,initial,settings})}}catch{if(!cancelled)setError('기록을 불러오지 못했어요. 저장 공간을 확인해 주세요.')}finally{if(!cancelled)setBooting(false)}})();return()=>{cancelled=true}},[]);
+ useEffect(()=>{let cancelled=false;void(async()=>{try{const entry=await loadEntry();if(!cancelled)setSession(entry)}catch{if(!cancelled)setError('기록을 불러오지 못했어요. 잠시 뒤 다시 입장해 주세요.')}finally{if(!cancelled)setBooting(false)}})();return()=>{cancelled=true}},[]);
  if(booting)return <main className="member-entry" role="status">서재를 준비하는 중…</main>;
- if(!session)return <MemberEntry error={error} onEnter={async input=>{const user=await authRepository.enter(input);const initial=await libraryRepository.load(user);const settings=await operatorRepository.load();setError('');setSession({user,initial,settings})}}/>;
+ if(!session)return <MemberEntry error={error} onEnter={async input=>{const entry=await loadEntry(input);setError('');setSession(entry)}}/>;
  return <LibraryApp key={session.user.studentId} user={session.user} initial={session.initial} initialSettings={session.settings} onLogout={async()=>{await authRepository.leave();setSession(null)}} onMemberChange={async nickname=>{const user=await authRepository.update!(nickname);setSession(s=>s?{...s,user}:s)}}/>;
 }
 function LibraryApp({user,initial,initialSettings,onLogout,onMemberChange}:{user:Member;initial:State;initialSettings:OperatorState;onLogout:()=>Promise<void>;onMemberChange:(nickname:string)=>Promise<void>}){

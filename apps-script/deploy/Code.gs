@@ -1008,7 +1008,10 @@ var BookmateGas = (() => {
           }
         }
         d.failures = d.failures.filter((f2) => f2.key !== key);
-        return issue(d, account);
+        const auth = issue(d, account);
+        if (p.includeLibrary !== true) return auth;
+        const library = publicResponse(d, { ...stateFor(d, account), settings: d.settings }, account);
+        return { ...auth, library };
       }
       const m = authenticate(d, r.token);
       switch (r.action) {
@@ -1056,7 +1059,7 @@ var BookmateGas = (() => {
         case "presence.sync":
           return syncPresence(m, p);
         case "auth.current":
-          return member(m);
+          return p.includeLibrary === true ? { member: member(m), library: { ...stateFor(d, m), settings: d.settings } } : member(m);
         case "auth.leave":
           d.tokens = d.tokens.filter((t) => !same(t.hash, crypto2.hash(r.token)));
           return null;
