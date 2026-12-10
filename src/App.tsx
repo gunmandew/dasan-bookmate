@@ -1,5 +1,6 @@
 import {PasswordChange} from './PasswordChange';
 import {remoteEnabled,remoteSavedPosts} from './remote';
+import {syncRoomPresence} from './presence';
 import {initialCohortId,readingClubContext} from './cohort-books';
 import {finishReadingWithMemo} from './reading-end';
 import {ExchangeBoard} from './ExchangeBoard';
@@ -69,6 +70,11 @@ function LibraryApp({user,initial,initialSettings,onLogout,onMemberChange}:{user
  },[twoD,notify]);
  useEffect(()=>{engine.current?.update(options)},[state.profile,seat,reading,modal,readingForm,shadows,reduced,tabOwner,state.posts,marathon.seconds,goalHours,operations,cohort.id,hallSnapshot]);
  useEffect(()=>()=>audio.current?.dispose(),[]);
+ useEffect(()=>{
+  const scene=engine.current;
+  if(!remoteEnabled()||twoD||!ready||tabOwner!=='owner'||!scene)return;
+  return syncRoomPresence(()=>scene.presencePose(),peers=>scene.updatePeers(peers));
+ },[twoD,ready,tabOwner]);
  const requestEnd=useCallback((stand=false)=>{if(!stateRef.current.active)return;const cutoff=Date.now();setPendingEnd({cutoff,stand,recovery:false});setState(s=>s.active?{...s,active:{...s.active,lastSeenAt:cutoff}}:s);setReadingForm('end')},[]);
  const requestRecoveryEnd=useCallback(()=>{const active=stateRef.current.active;if(!active)return;const cutoff=Math.max(active.startedAt,Math.min(active.lastSeenAt??active.startedAt,Date.now()));setPendingEnd({cutoff,stand:false,recovery:true});setModal(null);setReadingForm('end')},[]);
  const cancelReadingForm=useCallback(()=>{if(savingReading.current)return;if(pendingEnd?.recovery)setModal('recover');setReadingForm(null);setPendingEnd(null)},[pendingEnd]);

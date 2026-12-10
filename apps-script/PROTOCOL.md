@@ -3,7 +3,10 @@
 Transport: HTMLService shell sets window.__BOOKMATE_REMOTE__=true before loading the existing HTTPS JS/CSS assets. The app uses global bookmate(request) RPC. Internal helpers end in underscore; editor-visible initializeBookmate/resetStudentPassword wrappers independently verify Google script ownership before acting. Response {ok:true,data} or {ok:false,error:{code,message}}. No CORS shortcut or direct unauthenticated JSON endpoint.
 Request {action:string,token?:string,payload?:object,requestId?:string}. All Date values are millisecond numbers. All data JSON-serializable, no Blob in RPC.
 
-- auth.enter {studentId,name,nickname,password} -> {member:{studentId,name,nickname,role:'student'|'operator'},token,expiresAt}. Unknown ID creates a student, existing ID verifies password/name; reserved admin ID cannot self-register. PBKDF2-HMAC-SHA256 600000+ unique salt, never persist plaintext. Throttle failures. Never log request payloads or secrets.
+- auth.enter {studentId,name,nickname,password,inviteCode?} -> {member:{studentId,name,nickname,role:'student'|'operator'},token,expiresAt}. An unused ID requires a matching unexpired invitation to create a student, existing ID verifies password/name; reserved admin ID cannot self-register. PBKDF2-HMAC-SHA256 600000+ unique salt, never persist plaintext. Throttle failures. Never log request payloads or secrets.
+- An operator calls `invite.issue {studentId}` to obtain `{code}`. Each code is valid for 24 hours and is consumed when registration succeeds. Reissuing replaces the previous code.
+- A signed-in reader calls `presence.sync {x,z,yaw,color,seatId,reading,bookTitle}` to receive the active peers in the 3D room. The server supplies nicknames and opaque IDs. Entries expire after 45 seconds.
+- Student responses use opaque identifiers for other authors and include only the caller's own cohort membership. Operators receive the roster used for reports.
 - auth.current {} -> member (AUTH_EXPIRED on invalid/expired token). auth.leave {} revokes token.
 - member.update {nickname} -> member. Profile update does not require password again; role never client writable.
 - member.list {} -> Member[] operator-only.
