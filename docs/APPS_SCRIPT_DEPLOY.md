@@ -44,3 +44,5 @@ GitHub Pages는 3D 화면과 정적 파일을 제공합니다. Google Apps Scrip
 - 업데이트 시 다시 빌드하고 Pages 배포 후 새 `Code.gs`/`Index.html`/매니페스트를 반영하고 웹앱 배포의 버전을 갱신합니다. 초기 설정 함수는 다시 실행하지 않습니다.
 
 `.apps-script-build/`와 `apps-script-owner.local`은 공개 저장소에 올리지 않습니다. 클라이언트 화면에는 비밀번호나 소유자 비밀이 포함되지 않습니다.
+
+배포용 코드 사본은 `apps-script/deploy/Code.gs`, `Index.html`, `appsscript.json`에도 생성됩니다. 이 사본에는 공개 소스와 정적 파일 주소만 포함됩니다. 운영자 이메일·초기 비밀번호·DB ID·Drive ID는 포함하지 않으며 실제 값은 비공개 Script Properties에만 설정합니다. 소스 사본을 복사해 업데이트한 뒤 기존 웹앱 배포의 버전을 갱신하면 주소는 유지됩니다.

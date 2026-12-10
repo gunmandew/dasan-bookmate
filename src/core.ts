@@ -15,11 +15,11 @@ export const BEANBAGS:Seat[]=[-5.6,-2,2,5.6].map((x,i)=>({id:`beanbag-${i+1}`,ki
 export const ALL_SEATS:Seat[]=[...SEATS,...BEANBAGS];
 export const SPAWN:Point={x:0,z:10.5};
 export const STATIONS=[
- {id:'board',label:SITE.menus.board,x:-2.7,z:-7.4,approach:{x:-1.25,z:-6.2}},
- {id:'marathon',label:SITE.menus.marathon,x:3.0,z:-7.4,approach:{x:1.25,z:-6.2}},
- {id:'memos',label:SITE.menus.memos,x:.15,z:-7.1,approach:{x:.15,z:-6.2}},
- {id:'guest',label:SITE.menus.guest,x:10.8,z:1.5,approach:{x:9.8,z:1.5}},
- {id:'records',label:SITE.menus.records,x:11.7,z:10.5,approach:{x:10.7,z:10.5}},
+ {id:'board',label:SITE.menus.board,x:0,z:-7.4,rotation:0,width:5.6,depth:.4,approach:{x:0,z:-6.1}},
+ {id:'marathon',label:'명예의 전당',x:15.2,z:-4.2,rotation:-Math.PI/2,width:3.6,depth:1.7,approach:{x:13.2,z:-4.2}},
+ {id:'memos',label:SITE.menus.memos,x:-8.35,z:-4.2,rotation:Math.PI/2,width:4.6,depth:.4,approach:{x:-7,z:-4.2}},
+ {id:'guest',label:SITE.menus.guest,x:10.8,z:1.5,rotation:-Math.PI/2,width:1.5,depth:1,approach:{x:9.8,z:1.5}},
+ {id:'records',label:SITE.menus.records,x:11.7,z:10.5,rotation:-Math.PI/2,width:1.5,depth:1,approach:{x:10.7,z:10.5}},
 ] as const;
 export type Station=typeof STATIONS[number];
 export function nearbyStation(p:Point):Station|null{return STATIONS.filter(s=>Math.hypot(s.approach.x-p.x,s.approach.z-p.z)<1.45).sort((a,b)=>Math.hypot(a.approach.x-p.x,a.approach.z-p.z)-Math.hypot(b.approach.x-p.x,b.approach.z-p.z))[0]??null}
@@ -28,7 +28,7 @@ export function canMove(p:Point){
  if(TABLES.some(t=>Math.abs(t.x-p.x)<1.78&&Math.abs(t.z-p.z)<1.02))return false;
  if(SEATS.some(s=>Math.hypot(s.x-p.x,s.z-p.z)<.5))return false;
  if(BEANBAGS.some(s=>Math.hypot((s.x-p.x)/1.18,(s.z-p.z)/1.35)<1))return false;
- if(STATIONS.some(s=>Math.abs(s.x-p.x)<(s.id==='board'||s.id==='marathon'?2.8:.55)&&Math.abs(s.z-p.z)<.45))return false;
+ if(STATIONS.some(s=>{const dx=p.x-s.x,dz=p.z-s.z;const x=dx*Math.cos(s.rotation)-dz*Math.sin(s.rotation),z=dx*Math.sin(s.rotation)+dz*Math.cos(s.rotation);return Math.abs(x)<s.width/2+.12&&Math.abs(z)<s.depth/2+.12}))return false;
  return true;
 }
 export function move(p:Point,input:Point,dt:number):Point{

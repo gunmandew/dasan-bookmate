@@ -34,3 +34,5 @@ it('collects selected-title memos across scopes using their original cohort for 
 });
 
 
+
+it('embeds verified post photos in PDF HTML and the weekly post workbook sheet',async()=>{const r=report();r.posts[0].photoDataUrl='data:image/png;base64,iVBORw0KGgo=';const html=operatorReportHtml(r);expect(html).toContain('class="post-image"');expect(html).toContain('alt="게시글 첨부 사진"');const wb=await operatorReportWorkbook(r);expect(wb.getWorksheet('게시글')!.getImages()).toHaveLength(1);r.posts[0].photoDataUrl='data:image/svg+xml;base64,PHN2Zz4=';expect(operatorReportHtml(r)).not.toContain('src="data:image/svg');expect((await operatorReportWorkbook(r)).getWorksheet('게시글')!.getImages()).toHaveLength(0)});

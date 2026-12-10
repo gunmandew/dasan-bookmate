@@ -27,7 +27,7 @@ export const localLibrary:LibraryRepository={
   if(legacy){state.posts=state.posts.map(p=>p.owner==='local'&&!p.ownerId?{...p,ownerId:member.studentId}:p);state.guestbook=state.guestbook.map(g=>g.owner==='local'&&!g.ownerId?{...g,ownerId:member.studentId}:g)}
   if(localStorage.getItem(SHARED_BOARD_KEY)){const shared=loadState(SHARED_BOARD_KEY);state={...state,posts:shared.posts,guestbook:shared.guestbook}}
   if(!validKoriId(state.profile.koriId))state.profile.koriId=randomKoriId();
-  state=ownState(state,member);await localLibrary.save(member.studentId,state);return state;
+  state.guestbook=state.guestbook.map(g=>{const person=g.ownerId?members()[g.ownerId]:undefined;return person?{...g,author:person.nickname||person.name}:g});state=ownState(state,member);await localLibrary.save(member.studentId,state);return state;
  },
  async save(studentId,state){const member=normalizeMemberInput({studentId,name:state.profile.name||'로컬 이용자',nickname:state.profile.nickname===state.profile.name?'':state.profile.nickname});const safe=ownState(state,member);const shared=loadState(SHARED_BOARD_KEY);const config=loadOperatorState();
   for(const post of safe.posts){const old=shared.posts.find(p=>p.id===post.id);if(JSON.stringify(post)!==JSON.stringify(old)&&(canOperate(studentId)||post.ownerId===studentId)){if(post.pageNumber!==undefined&&!validMemoPage(post.pageNumber))throw new Error('쪽수는 1~100,000 사이의 정수로 입력해 주세요.');const error=postInputError(post,resolveBoardForm(config));if(error)throw new Error(error);if(!post.body.trim()||post.body.length>10000)throw new Error('내용은 1~10,000자로 입력해 주세요.');if(post.bookTitle!==undefined&&(typeof post.bookTitle!=='string'||post.bookTitle.length>200))throw new Error('책 제목을 확인해 주세요.');}}

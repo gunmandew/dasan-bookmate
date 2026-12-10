@@ -2,9 +2,13 @@ import {expect,it,vi} from 'vitest';
 import * as T from 'three';
 import {FrontBoards} from '../src/frontBoards';
 import type {Post} from '../src/data';
-it('releases both generated board textures on leaving the 3D world',()=>{
+it('turns only the hall plaque toward the camera',()=>{
  vi.stubGlobal('document',{createElement:()=>({width:0,height:0})});
- try{const scene=new T.Scene();const displays=new FrontBoards(scene);let disposed=0;scene.traverse(o=>{if(o instanceof T.Mesh)(o.material as T.MeshBasicMaterial).map!.addEventListener('dispose',()=>disposed++)});displays.dispose();expect(disposed).toBe(2)}finally{vi.unstubAllGlobals()}
+ try{const scene=new T.Scene(),boards=new FrontBoards(scene),camera=new T.PerspectiveCamera();const before=scene.children.map(o=>o.quaternion.clone());camera.rotation.set(-.3,.7,.1);boards.faceHall(camera);expect(scene.children[0].quaternion.equals(before[0])).toBe(true);expect(scene.children[1].quaternion.equals(before[1])).toBe(true);expect(scene.children[2].quaternion.equals(camera.quaternion)).toBe(true);boards.dispose()}finally{vi.unstubAllGlobals()}
+});
+it('releases all generated board textures on leaving the 3D world',()=>{
+ vi.stubGlobal('document',{createElement:()=>({width:0,height:0})});
+ try{const scene=new T.Scene();const displays=new FrontBoards(scene);let disposed=0;scene.traverse(o=>{if(o instanceof T.Mesh)(o.material as T.MeshBasicMaterial).map!.addEventListener('dispose',()=>disposed++)});displays.dispose();expect(disposed).toBe(3);expect(scene.children).toHaveLength(0)}finally{vi.unstubAllGlobals()}
 });
 it('refreshes the board label when only the post type changes',()=>{
  const contexts:Array<{fillText:ReturnType<typeof vi.fn>}>=[];

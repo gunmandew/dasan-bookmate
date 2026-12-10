@@ -64,9 +64,9 @@ export class LibraryScene{
    this.box(0,4.85,.15,2.95,.22,.95,wood,unit);this.box(0,4.99,.15,3.03,.08,1.02,edge,unit);
   };
   for(const x of [-7.25,7.25,10.25,13.25])shelf(x,-7.55,0);
-  for(const z of [-5.85,-2.8,.25,3.3,6.25,9.3,12.35,15.4])shelf(-8.55,z,Math.PI/2);
-  // Two large wall-mounted boards replace the window and gallery.
-  for(const x of [-2.7,3]){this.box(x,2.85,-7.48,5.6,3.5,.24,wood);this.box(x,2.85,-7.33,5.43,3.33,.10,gold);this.box(x,1.02,-7.35,5.7,.12,.45,edge)}
+  for(const z of [.25,3.3,6.25,9.3,12.35,15.4])shelf(-8.55,z,Math.PI/2);
+  // Weekly posts and book notes live on separate, adjacent walls.
+  for(const id of ['board','memos']){const station=STATIONS.find(s=>s.id===id)!;const frame=new T.Group();frame.position.set(station.x,0,station.z);frame.rotation.y=station.rotation;this.root.add(frame);const w=station.width;this.box(0,2.85,0,w,3.5,.24,wood,frame);this.box(0,2.85,.12,w-.17,3.33,.10,gold,frame);this.box(0,1.02,.05,w+.1,.12,.45,edge,frame)}
   for(const t of TABLES){
    this.box(t.x,1.15,t.z,3.12,.20,1.7,wood);this.box(t.x,1.27,t.z,2.95,.06,1.55,'#b9874f');this.box(t.x,1.31,t.z,2.70,.025,1.32,'#bf975e');
    for(const dx of [-1.28,1.28])for(const dz of [-.56,.56])this.cylinder(t.x+dx,.56,t.z+dz,.07,.11,1.1,wood);
@@ -89,14 +89,23 @@ export class LibraryScene{
    const seam=new T.Mesh(new T.TorusGeometry(.92,.018,6,56),this.material('#d9b58b'));seam.rotation.x=Math.PI/2;seam.position.y=.24;seam.scale.y=1.16;bag.add(seam);
    const hit=new T.Mesh(new T.BoxGeometry(2.05,1.25,2.3),new T.MeshBasicMaterial({visible:false}));hit.position.set(s.x,.62,s.z);hit.rotation.y=s.rotation;hit.userData.seat=s;this.scene.add(hit);this.picks.push(hit);
   }
-  this.plant(14.5,-4.5);this.plant(14.3,11.5);
+  this.plant(12.8,-6.3);this.plant(14.3,11.5);
   for(const x of [-6,-2.9,2.9,6]){
    this.box(x,4.9,-7.15,.11,.35,.1,gold);this.cylinder(x,4.68,-7.12,.16,.2,.28,'#ffd69a');
   }
  }
  private buildStations(){
   for(const s of STATIONS){
-   if(s.id==='memos'){const group=new T.Group();group.position.set(s.x,0,s.z);this.root.add(group);this.cylinder(0,.15,0,.42,.5,.26,'#8a6a42',group);this.box(0,.79,0,.48,1.05,.48,'#42624e',group);this.box(0,1.34,0,1,.12,.72,'#b99355',group);for(const side of [-1,1]){const cover=this.box(side*.23,1.48,.06,.48,.07,.67,'#42624e',group);cover.rotation.z=side*.17;const pages=this.box(side*.23,1.54,.06,.44,.055,.63,'#fff2cf',group);pages.rotation.z=side*.17}const pencil=this.cylinder(.43,1.77,.12,.035,.035,.62,'#d8ae61',group);pencil.rotation.z=-.35;this.sphere(0,1.8,0,.1,'#d6b96f',group);}
+   if(s.id==='marathon'){
+    const group=new T.Group();group.position.set(s.x,0,s.z);group.rotation.y=s.rotation;this.root.add(group);
+    this.box(0,.23,0,3.6,.4,1.7,'#65412c',group);this.box(0,.47,0,3.48,.12,1.6,'#b99355',group);
+    this.box(0,.95,-.35,3.1,.85,.55,'#79543a',group);this.box(0,1.42,-.3,3.35,.13,.8,'#b99355',group);
+    for(const side of [-1,1])for(let i=0;i<4;i++){const book=this.box(side*1.04,1.55+i*.115,-.14,.68-i*.035,.1,.58,['#42624e','#853e36','#bca274','#4a5c6c'][i],group);book.rotation.y=side*(i%2?.08:-.06);this.box(side*1.04,1.55+i*.115,.157,.58-i*.035,.065,.012,'#ead9b2',group)}
+    this.box(0,1.55,0,.74,.16,.66,'#43372c',group);this.box(0,1.66,0,.59,.08,.53,'#c49d4f',group);
+    this.cylinder(0,1.88,0,.09,.18,.38,'#bc985e',group);this.cylinder(0,2.17,0,.36,.13,.42,'#d4ad59',group,24);this.cylinder(0,2.4,0,.39,.36,.06,'#eed18a',group,24);
+    for(const side of [-1,1]){const handle=new T.Mesh(new T.TorusGeometry(.25,.055,8,24),this.material('#d4ad59'));handle.position.set(side*.35,2.22,0);handle.scale.set(.75,1,1);group.add(handle)}
+    this.box(0,3.55,-.06,2.9,1.82,.12,'#65412c',group);this.box(0,3.55,.02,2.79,1.71,.06,'#bc985e',group);
+   }
    if(s.id==='guest'||s.id==='records'){
     const group=new T.Group();group.position.set(s.x,0,s.z);group.rotation.y=-Math.PI/2;this.root.add(group);
     this.box(0,.64,0,1.3,1.2,.68,'#563b2b',group);this.box(0,1.28,0,1.45,.12,.85,'#a17a4e',group);
@@ -105,9 +114,9 @@ export class LibraryScene{
     this.cylinder(.48,1.45,-.05,.035,.035,.42,'#d0ad69',group);
     this.lamp(s.x,1.35,s.z-.48);
    }
-   const wallBoard=s.id==='board'||s.id==='marathon';
-   if(!wallBoard){const label=this.textSprite(s.label,true);label.position.set(s.x,s.id==='memos'?2.17:2.65,s.z);label.scale.set(s.id==='memos'?1.65:2.35,.43,1);this.scene.add(label);label.userData.label=s.label;this.stationSigns.set(s.id,label)}
-   const hit=new T.Mesh(new T.BoxGeometry(wallBoard?5.6:1.5,wallBoard?3.5:2.5,wallBoard?.4:1.0),new T.MeshBasicMaterial({visible:false}));hit.position.set(s.x,wallBoard?2.85:1.25,s.z);hit.userData.station=s;this.scene.add(hit);this.picks.push(hit);
+   const wallBoard=s.id==='board'||s.id==='memos';
+   if(!wallBoard&&s.id!=='marathon'){const label=this.textSprite(s.label,true);label.position.set(s.x,2.65,s.z);label.scale.set(2.35,.43,1);this.scene.add(label);label.userData.label=s.label;this.stationSigns.set(s.id,label)}
+   const hit=new T.Mesh(new T.BoxGeometry(s.width,wallBoard?3.5:s.id==='marathon'?4.4:2.5,s.depth),new T.MeshBasicMaterial({visible:false}));hit.position.set(s.x,wallBoard?2.85:s.id==='marathon'?2.2:1.25,s.z);hit.rotation.y=s.rotation;hit.userData.station=s;this.scene.add(hit);this.picks.push(hit);
    const ring=new T.Mesh(new T.RingGeometry(.38,.43,32),new T.MeshBasicMaterial({color:'#d8b779',transparent:true,opacity:.6,side:T.DoubleSide}));ring.rotation.x=-Math.PI/2;ring.position.set(s.approach.x,.15,s.approach.z);this.scene.add(ring);
   }
  }
@@ -168,7 +177,7 @@ export class LibraryScene{
    const station=nearbyStation(this.pos);if(station?.id!==this.activeStation?.id){this.activeStation=station;this.hooks.nearStation(station)}
   }
   if(this.options.reading&&this.options.bookTitle?.trim()){this.body.updateWorldMatrix(true,false);this.labelAnchor.set(0,2.42,0);this.body.localToWorld(this.labelAnchor);this.camera.updateMatrixWorld();this.labelAnchor.project(this.camera);const visible=this.labelAnchor.z>-1&&this.labelAnchor.z<1&&Math.abs(this.labelAnchor.x)<1&&Math.abs(this.labelAnchor.y)<1;this.bookLabel.hidden=!visible;if(visible){this.bookLabel.style.left=((this.labelAnchor.x+1)*this.host.clientWidth/2)+'px';this.bookLabel.style.top=((-this.labelAnchor.y+1)*this.host.clientHeight/2)+'px';}}
-  this.renderer.render(this.scene,this.camera);this.frame=requestAnimationFrame(this.animate);
+  this.frontBoards.faceHall(this.camera);this.renderer.render(this.scene,this.camera);this.frame=requestAnimationFrame(this.animate);
  };
  dispose(){this.frontBoards.dispose();this.disposed=true;cancelAnimationFrame(this.frame);this.resize.disconnect();window.removeEventListener('keydown',this.keyDown);window.removeEventListener('keyup',this.keyUp);window.removeEventListener('blur',this.blur);this.renderer.domElement.removeEventListener('pointerup',this.click);this.renderer.domElement.removeEventListener('wheel',this.wheel);this.renderer.domElement.removeEventListener('pointerdown',this.pointerDown);this.renderer.domElement.removeEventListener('pointermove',this.pointerMove);this.renderer.domElement.removeEventListener('pointercancel',this.endDrag);this.renderer.domElement.removeEventListener('lostpointercapture',this.endDrag);this.renderer.domElement.removeEventListener('contextmenu',this.contextMenu);this.scene.traverse(o=>{if(o instanceof T.Mesh){o.geometry.dispose();const materials=Array.isArray(o.material)?o.material:[o.material];for(const m of materials)m.dispose()}if(o instanceof T.Sprite){o.material.map?.dispose();o.material.dispose()}});this.fur.dispose();this.renderer.dispose();this.renderer.domElement.remove();this.bookLabel.remove()}
 }
