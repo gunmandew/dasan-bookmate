@@ -24,7 +24,7 @@ function fail(code:string,message='요청을 처리할 수 없어요.'):never{th
 function text(v:unknown,max:number,min=0){if(typeof v!=='string'||v.length>max||v.trim().length<min)fail('VALIDATION','입력 내용을 확인해 주세요.');return v.trim()}
 function id(v:unknown){const s=text(v,120,1);if(!/^[\p{L}\p{N}_:.-]+$/u.test(s))fail('VALIDATION');return s}
 function student(v:unknown){const s=text(v,12,3).normalize('NFKC');if(!/^\d{3,12}$/.test(s))fail('VALIDATION');return s}
-function password(v:unknown){if(typeof v!=='string'||v.length<12||v.length>128)fail('VALIDATION','비밀번호는 12~128자로 입력해 주세요.');return v}
+function password(v:unknown,min=8){if(typeof v!=='string'||v.length<min||v.length>128)fail('VALIDATION',`비밀번호는 ${min}~128자로 입력해 주세요.`);return v}
 function integer(v:unknown,min:number,max:number){if(typeof v!=='number'||!Number.isSafeInteger(v)||v<min||v>max)fail('VALIDATION');return v}
 function object(v:unknown):Record<string,any>{if(!v||typeof v!=='object'||Array.isArray(v))fail('VALIDATION');return v as Record<string,any>}
 function list(v:unknown,max=2000):any[]{if(!Array.isArray(v)||v.length>max)fail('VALIDATION');return v}
@@ -45,7 +45,7 @@ export function createBookmateBackend(host:BackendHost){
  const crypto=host.crypto??passwordCrypto,reserved=host.reservedAdminId??'20250105';
  const random=(n=32)=>bytesToHex(host.randomBytes(n));
  const getDb=()=>{const d=host.read();if(!d)fail('NOT_CONFIGURED','운영자가 서버 초기 설정을 완료해야 해요.');const result=clone(d);result.settings.revision??=0;return result};
- function createAccount(d:Database,v:Record<string,any>,role:'student'|'operator'){const sid=student(v.studentId),salt=random(16);const m:Account={studentId:sid,name:text(v.name,60,1),nickname:v.nickname===undefined?'':text(v.nickname,30),role,salt,passwordHash:crypto.password(password(v.password),salt)};d.members.push(m);return m}
+ function createAccount(d:Database,v:Record<string,any>,role:'student'|'operator'){const sid=student(v.studentId),salt=random(16);const m:Account={studentId:sid,name:text(v.name,60,1),nickname:v.nickname===undefined?'':text(v.nickname,30),role,salt,passwordHash:crypto.password(password(v.password,role==='operator'?12:8),salt)};d.members.push(m);return m}
  function issue(d:Database,m:Member){const token=random(),expiresAt=host.now()+7*86400000;d.tokens=d.tokens.filter(t=>t.expiresAt>host.now());d.tokens.push({hash:crypto.hash(token),studentId:m.studentId,expiresAt});return{member:member(m),token,expiresAt}}
  function authenticate(d:Database,token:unknown){if(typeof token!=='string'||token.length<32||token.length>200)fail('AUTH_EXPIRED','다시 로그인해 주세요.');const hashed=crypto.hash(token),t=d.tokens.find(t=>same(t.hash,hashed)&&t.expiresAt>host.now()),m=t&&d.members.find(m=>m.studentId===t.studentId);if(!m)fail('AUTH_EXPIRED','다시 로그인해 주세요.');return m}
  function operator(m:Member){if(m.role!=='operator')fail('FORBIDDEN','운영자만 사용할 수 있어요.')}
@@ -65,7 +65,7 @@ export function createBookmateBackend(host:BackendHost){
  switch(r.action){
  case 'auth.current':return member(m);
  case 'auth.leave':d.tokens=d.tokens.filter(t=>!same(t.hash,crypto.hash(r.token!)));return null;
- case 'auth.password':if(!same(m.passwordHash,crypto.password(password(p.oldPassword),m.salt)))fail('AUTH_INVALID');m.salt=random(16);m.passwordHash=crypto.password(password(p.newPassword),m.salt);d.tokens=d.tokens.filter(t=>t.studentId!==m.studentId);return issue(d,m);
+ case 'auth.password':if(!same(m.passwordHash,crypto.password(password(p.oldPassword),m.salt)))fail('AUTH_INVALID');m.salt=random(16);m.passwordHash=crypto.password(password(p.newPassword,m.role==='operator'?12:8),m.salt);d.tokens=d.tokens.filter(t=>t.studentId!==m.studentId);return issue(d,m);
  case 'member.update':m.nickname=text(p.nickname,30);return member(m);
  case 'member.list':operator(m);return d.members.map(member);
  case 'library.load':return stateFor(d,m);
@@ -85,7 +85,7 @@ export function createBookmateBackend(host:BackendHost){
  }
  function bookmate(request:Request):Response{const uploaded:string[]=[],deleted:string[]=[];try{return host.withLock(()=>{const r=object(request) as Request;if(typeof r.action!=='string'||!ACTIONS.has(r.action))fail('UNKNOWN_ACTION');const d=getDb(),data=dispatch(d,r,uploaded,deleted);if(READ_ACTIONS.has(r.action))return{ok:true,data:clone(data)};d.garbagePhotos=d.garbagePhotos.filter(photo=>{try{host.deletePhoto(photo);return false}catch{return true}});d.garbagePhotos=[...new Set([...d.garbagePhotos,...deleted])];host.write(d);for(const photo of d.garbagePhotos){try{host.deletePhoto(photo)}catch{/* Retry cleanup on the next successful RPC. */}}return{ok:true,data:clone(data)}})}catch(e){for(const photo of uploaded){try{host.deletePhoto(photo)}catch{/* File remains private; a later owner cleanup can remove it. */}}return{ok:false,error:{code:e instanceof RpcError?e.code:'INTERNAL',message:e instanceof RpcError?e.message:'서버 저장 중 오류가 발생했어요. 다시 시도해 주세요.'}}}}
  function setup_(config:{studentId?:string;name:string;nickname?:string;password:string}){host.assertOwner();return host.withLock(()=>{if(host.read())fail('ALREADY_CONFIGURED');if(config.studentId!==undefined&&config.studentId!==reserved)fail('VALIDATION');const d=emptyDb();createAccount(d,{...config,studentId:reserved},'operator');host.write(d);return{configured:true}})}
- function resetPassword_(sid:string,newPassword:string){host.assertOwner();return host.withLock(()=>{const d=getDb(),m=d.members.find(m=>m.studentId===student(sid));if(!m)fail('NOT_FOUND');m.salt=random(16);m.passwordHash=crypto.password(password(newPassword),m.salt);d.tokens=d.tokens.filter(t=>t.studentId!==m.studentId);host.write(d);return{reset:true}})}
+ function resetPassword_(sid:string,newPassword:string){host.assertOwner();return host.withLock(()=>{const d=getDb(),m=d.members.find(m=>m.studentId===student(sid));if(!m)fail('NOT_FOUND');m.salt=random(16);m.passwordHash=crypto.password(password(newPassword,m.role==='operator'?12:8),m.salt);d.tokens=d.tokens.filter(t=>t.studentId!==m.studentId);host.write(d);return{reset:true}})}
  return{bookmate,setup_,resetPassword_};
 }
 const READ_ACTIONS=new Set(['auth.current','member.list','library.load','library.shared','operator.load','comments.list','photo.get','report.collect']);

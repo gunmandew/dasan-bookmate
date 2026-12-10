@@ -4,10 +4,10 @@ import {buildMascot} from './mascot';
 import {BEANBAG_POSE} from './beanbag-pose';
 import {FrontBoards,type FrontBoardContent} from './frontBoards';
 import type {SiteSettings} from './operator';
-import {move,ROOM,SEATS,BEANBAGS,ALL_SEATS,SPAWN,TABLES,STATIONS,nearbyStation,DEFAULT_ORBIT,orbitCamera,cameraMovement,cameraPosition,type Point,type Seat,type Station} from './core';
+import {move,ROOM,SEATS,BEANBAGS,ALL_SEATS,SPAWN,TABLES,STATIONS,nearbyStation,canUseDeskNote,DEFAULT_ORBIT,orbitCamera,cameraMovement,cameraPosition,type Point,type Seat,type Station} from './core';
 
 export type SceneOptions={color:string;seat:Seat|null;reading:boolean;bookTitle?:string;paused:boolean;shadows:boolean;reduced:boolean;nickname:string;frontBoards?:FrontBoardContent;stationLabels?:SiteSettings['menus']};
-type Hooks={near:(seat:Seat|null)=>void;interact:(seat:Seat)=>void;station:(station:Station)=>void;nearStation:(station:Station|null)=>void;position:(p:Point)=>void;ready:()=>void;message:(text:string)=>void};
+type Hooks={write:()=>void;near:(seat:Seat|null)=>void;interact:(seat:Seat)=>void;station:(station:Station)=>void;nearStation:(station:Station|null)=>void;position:(p:Point)=>void;ready:()=>void;message:(text:string)=>void};
 export class LibraryScene{
  private renderer:T.WebGLRenderer;private scene=new T.Scene();private camera:T.PerspectiveCamera;
  private root=new T.Group();private cat=new T.Group();private body=new T.Group();private legs:T.Mesh[]=[];private arms:T.Group[]=[];private fur:T.MeshStandardMaterial;private coat:T.MeshStandardMaterial;
@@ -71,7 +71,7 @@ export class LibraryScene{
    this.box(t.x,1.15,t.z,3.12,.20,1.7,wood);this.box(t.x,1.27,t.z,2.95,.06,1.55,'#b9874f');this.box(t.x,1.31,t.z,2.70,.025,1.32,'#bf975e');
    for(const dx of [-1.28,1.28])for(const dz of [-.56,.56])this.cylinder(t.x+dx,.56,t.z+dz,.07,.11,1.1,wood);
    this.lamp(t.x,1.33,t.z);this.box(t.x+.78,1.39,t.z+.22,.58,.09,.42,'#3f6155');this.box(t.x+.78,1.405,t.z+.23,.51,.04,.37,'#ead9b2');
-   const paper=this.box(t.x-.68,1.36,t.z,.55,.015,.4,'#e9daba');paper.rotation.y=.14;
+   const paper=this.box(t.x-.68,1.36,t.z,.55,.015,.4,'#e9daba');paper.rotation.y=.14;const noteHit=new T.Mesh(new T.BoxGeometry(.8,.16,.65),new T.MeshBasicMaterial({visible:false}));noteHit.position.set(t.x-.68,1.43,t.z);noteHit.userData.deskNote=t;this.scene.add(noteHit);this.picks.push(noteHit);for(let i=0;i<3;i++)this.box(t.x-.76,1.375,t.z-.1+i*.08,.28,.006,.012,'#a79778');
   }
   for(const s of SEATS){
    const chair=new T.Group();chair.position.set(s.x,0,s.z);chair.rotation.y=s.rotation;this.root.add(chair);
@@ -147,7 +147,7 @@ export class LibraryScene{
  private wheel=(e:WheelEvent)=>{e.preventDefault();this.changeZoom(-Math.sign(e.deltaY)*.05)};
  private keyDown=(e:KeyboardEvent)=>{if(this.options.paused||e.target instanceof HTMLInputElement||e.target instanceof HTMLTextAreaElement||e.target instanceof HTMLSelectElement)return;if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright','e'].includes(e.key.toLowerCase())){e.preventDefault();this.keys.add(e.key.toLowerCase());if(e.key.toLowerCase()==='e'&&!e.repeat&&!this.options.seat){if(this.activeStation)this.hooks.station(this.activeStation);else if(this.nearSeat)this.hooks.interact(this.nearSeat)}}};
  private keyUp=(e:KeyboardEvent)=>this.keys.delete(e.key.toLowerCase());private blur=()=>{this.keys.clear();this.input={x:0,z:0};this.endDrag()};
- private click=(e:PointerEvent)=>{const dragged=this.dragged;this.endDrag();this.dragged=false;if(e.button!==0||dragged||this.options.paused||this.options.seat)return;const rect=this.renderer.domElement.getBoundingClientRect();this.ray.setFromCamera(new T.Vector2((e.clientX-rect.left)/rect.width*2-1,-(e.clientY-rect.top)/rect.height*2+1),this.camera);const hit=this.ray.intersectObjects(this.picks)[0];if(hit?.object.userData.station){const s=hit.object.userData.station as Station;if(nearbyStation(this.pos)?.id===s.id)this.hooks.station(s);else this.hooks.message(`${this.options.stationLabels?.[s.id]||s.label} 앞으로 이동해 주세요.`)}else if(hit?.object.userData.seat){const seat=hit.object.userData.seat as Seat;if(Math.hypot(seat.exit.x-this.pos.x,seat.exit.z-this.pos.z)<1.65)this.hooks.interact(seat);else this.hooks.message(seat.kind==='beanbag'?'빈백 앞으로 이동해 주세요.':'의자 가까이 이동해 주세요.')}};
+ private click=(e:PointerEvent)=>{const dragged=this.dragged;this.endDrag();this.dragged=false;if(e.button!==0||dragged||this.options.paused)return;const rect=this.renderer.domElement.getBoundingClientRect();this.ray.setFromCamera(new T.Vector2((e.clientX-rect.left)/rect.width*2-1,-(e.clientY-rect.top)/rect.height*2+1),this.camera);const hit=this.ray.intersectObjects(this.picks)[0];if(hit?.object.userData.deskNote){if(canUseDeskNote(this.pos,this.options.seat,hit.object.userData.deskNote))this.hooks.write();else this.hooks.message('메모지가 있는 책상 가까이 이동해 주세요.');return}if(this.options.seat)return;if(hit?.object.userData.station){const s=hit.object.userData.station as Station;if(nearbyStation(this.pos)?.id===s.id)this.hooks.station(s);else this.hooks.message(`${this.options.stationLabels?.[s.id]||s.label} 앞으로 이동해 주세요.`)}else if(hit?.object.userData.seat){const seat=hit.object.userData.seat as Seat;if(Math.hypot(seat.exit.x-this.pos.x,seat.exit.z-this.pos.z)<1.65)this.hooks.interact(seat);else this.hooks.message(seat.kind==='beanbag'?'빈백 앞으로 이동해 주세요.':'의자 가까이 이동해 주세요.')}};
  private animate=(time:number)=>{
   if(this.disposed)return;const dt=this.last?(time-this.last)/1000:0;this.last=time;this.tick+=dt;
   if(!this.options.seat&&!this.options.paused){

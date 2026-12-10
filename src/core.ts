@@ -10,6 +10,7 @@ export const ROOM={left:-7.8,right:16.15,back:-6.8,front:18.7};
 export const TABLES=[-4.5,4.5].flatMap(x=>[-4,1,6].map(z=>({x,z})));
 export type Seat=Point&{id:string;rotation:number;exit:Point;kind?:'chair'|'beanbag'};
 export const SEATS:Seat[]=TABLES.flatMap((t,i)=>[-.72,.72].flatMap((dx,j)=>[-1,1].map((side,k)=>({id:`${i+1}-${j*2+k+1}`,x:t.x+dx,z:t.z+side*1.32,rotation:side<0?0:Math.PI,exit:{x:t.x+dx,z:t.z+side*1.95}}))));
+export function canUseDeskNote(position:Point,seat:Seat|null,table:Point){return seat?seat.kind!=='beanbag'&&Math.abs(seat.x-table.x)<1.6&&Math.abs(seat.z-table.z)<1.7:Math.hypot(position.x-table.x,position.z-table.z)<=3.2}
 export const BEANBAGS:Seat[]=[-5.6,-2,2,5.6].map((x,i)=>({id:`beanbag-${i+1}`,kind:'beanbag',x,z:12.8,rotation:[.14,.06,-.06,-.14][i],exit:{x,z:12.8+1.8}}));
 export const ALL_SEATS:Seat[]=[...SEATS,...BEANBAGS];
 export const SPAWN:Point={x:0,z:10.5};

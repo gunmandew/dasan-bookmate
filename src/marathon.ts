@@ -10,9 +10,4 @@ export function weeklyMarathon(sessions:Session[],active:Session|null,now:number
  return{seconds,days:daily.filter(n=>n>0).length,percent:Math.min(100,seconds/goalSeconds*100),goalSeconds,startDay:seoulDay(start),endDay:seoulDay(start+6*86400000)};
 }
 export type MarathonRow={id:string;nickname:string;seconds:number;example:boolean};
-export function marathonRanking(nickname:string,seconds:number):MarathonRow[]{return[
- {id:'sample-1',nickname:'느린산책',seconds:9600,example:true},
- {id:'sample-2',nickname:'달빛서가',seconds:6600,example:true},
- {id:'sample-3',nickname:'초록책갈피',seconds:2700,example:true},
- {id:'local',nickname,seconds:Math.max(0,seconds),example:false}
-].sort((a,b)=>b.seconds-a.seconds||a.id.localeCompare(b.id))}
+export function marathonRanking(nickname:string,seconds:number):MarathonRow[]{return [{id:'local',nickname,seconds:Math.max(0,seconds),example:false}]}
