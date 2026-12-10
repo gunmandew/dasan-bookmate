@@ -24,6 +24,6 @@ it('surfaces server issuance errors and prevents student-side issuing',async()=>
  await expect(invitationRepository.issue('123','456')).rejects.toThrow('운영자만');
 });
 it('shows a first-signup-only optional invitation field on remote entry and keeps local entry unchanged',async()=>{
- bridge();const {MemberEntry}=await import('../src/MemberEntry');const remote=renderToStaticMarkup(createElement(MemberEntry,{onEnter:async()=>{}}));expect(remote).toContain('초대 코드');expect(remote).toContain('다음부터 같은 학번과 비밀번호로 입장해요.');expect(remote).toContain('처음 가입할 때만 입력');
+ bridge();const {MemberEntry}=await import('../src/MemberEntry');const remote=renderToStaticMarkup(createElement(MemberEntry,{onEnter:async()=>{}}));expect(remote).toContain('초대 코드');expect(remote).toContain('가입 명단의 학번으로 처음 입장하면 계정이 만들어져요.');expect(remote).toContain('처음 가입할 때만 입력');
  vi.stubGlobal('window',{});const local=renderToStaticMarkup(createElement(MemberEntry,{onEnter:async()=>{}}));expect(local).not.toContain('초대 코드');
 });

@@ -2,7 +2,7 @@ import {test,expect,type Page,type BrowserContext} from '@playwright/test';
 import {Buffer} from 'node:buffer';
 import {createBookmateBackend,createMemoryHost,type Request} from '../apps-script/backend';
 async function bridge(context:BrowserContext,api:ReturnType<typeof createBookmateBackend>){await context.exposeBinding('__bookmateCall',(_source,request:Request)=>api.bookmate(request));await context.addInitScript(()=>{(window as any).__BOOKMATE_REMOTE__=true;const runner=(success:(v:any)=>void=()=>{},failure:(v:any)=>void=()=>{}):any=>({withSuccessHandler:(fn:any)=>runner(fn,failure),withFailureHandler:(fn:any)=>runner(success,fn),bookmate:(request:any)=>(window as any).__bookmateCall(request).then(success,failure)});(window as any).google={script:{run:runner()}}})}
-async function enter(page:Page,id:string,name:string,password='readpass',inviteCode=''){if(inviteCode)await page.getByLabel(/초대 코드/).fill(inviteCode);await page.getByLabel('학번',{exact:true}).fill(id);await page.getByLabel('이름',{exact:true}).fill(name);await page.getByLabel('비밀번호',{exact:true}).fill(password);await page.getByRole('button',{name:'서재 입장',exact:true}).click();await page.getByRole('button',{name:'프로필 설정'}).waitFor()}
+async function enter(page:Page,id:string,name:string,password='readpass',inviteCode=''){if(inviteCode){await page.getByText('기존 초대 코드가 있어요',{exact:true}).click();await page.getByLabel('초대 코드',{exact:true}).fill(inviteCode);}await page.getByLabel('학번',{exact:true}).fill(id);await page.getByLabel('이름',{exact:true}).fill(name);await page.getByLabel('비밀번호',{exact:true}).fill(password);await page.getByRole('button',{name:'서재 입장',exact:true}).click();await page.getByRole('button',{name:'프로필 설정'}).waitFor()}
 async function twoD(page:Page){await page.getByRole('button',{name:'환경 설정',exact:true}).click();await page.getByLabel('2D 모드').check();await page.keyboard.press('Escape')}
 
 test('two readers in separate browsers see each other and the active book', async ({browser}) => {
@@ -16,6 +16,7 @@ test('two readers in separate browsers see each other and the active book', asyn
     return response.data;
   };
   const admin = call({action:'auth.enter',payload:{studentId:'20250105',name:'정서림',password:'initial-operator-password'}});
+  call({action:'operator.allowStudents',token:admin.token,payload:{studentIds:['31000','31001']}});
   const contexts = await Promise.all([browser.newContext(), browser.newContext()]);
   try {
     const pages = await Promise.all(contexts.map(async (context, index) => {
@@ -23,8 +24,7 @@ test('two readers in separate browsers see each other and the active book', asyn
       const page = await context.newPage();
       await page.goto('/');
       const studentId = String(31000 + index);
-      const {code} = call({action:'invite.issue',token:admin.token,payload:{studentId}});
-      await enter(page,studentId,index ? '단풍' : '은행','readpass',code);
+      await enter(page,studentId,index ? '단풍' : '은행');
       return page;
     }));
     const [reader, observer] = pages;

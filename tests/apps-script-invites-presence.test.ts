@@ -1,5 +1,27 @@
 import {it,expect} from 'vitest';
 import {createBookmateBackend,createMemoryHost,passwordCrypto} from '../apps-script/backend';
+it('allows batch-approved signups and protects single-use password resets for existing students',()=>{
+ const {rpc,op,host}=fixture();
+ expect(rpc('operator.allowStudents',{studentIds:['123','456','123']},op.token).data).toEqual(['123','456']);
+ const credentials={studentId:'123',name:'Alice',password:'password8'};
+ const original=rpc('auth.enter',credentials).data;
+ expect(original.member.studentId).toBe('123');
+ expect(rpc('operator.members',{},original.token).error.code).toBe('FORBIDDEN');
+ expect(rpc('operator.issueReset',{studentId:'123'},original.token).error.code).toBe('FORBIDDEN');
+ expect(rpc('operator.issueReset',{studentId:'20250105'},op.token).ok).toBe(false);
+ const old=rpc('operator.issueReset',{studentId:'123'},op.token).data.code;
+ const code=rpc('operator.issueReset',{studentId:'123'},op.token).data.code;
+ expect(JSON.stringify(host.inspect()?.invites)).not.toContain(code);
+ const replacement={...credentials,password:'better-pass'};
+ expect(rpc('auth.enter',{...replacement,resetCode:old}).ok).toBe(false);
+ expect(rpc('auth.enter',{...replacement,resetCode:code}).ok).toBe(true);
+ expect(rpc('auth.current',{},original.token).ok).toBe(false);
+ expect(rpc('auth.enter',{...replacement,resetCode:code}).ok).toBe(false);
+ expect(rpc('auth.enter',credentials).ok).toBe(false);
+ expect(rpc('auth.enter',replacement).ok).toBe(true);
+ expect(rpc('operator.removeAllowed',{studentId:'456'},op.token).ok).toBe(true);
+ expect(rpc('auth.enter',{studentId:'456',name:'Bob',password:'password8'}).ok).toBe(false);
+});
 function fixture(){let now=1_000_000;const host=createMemoryHost({now:()=>now,crypto:{password:(p,s)=>passwordCrypto.hash(p+s),hash:passwordCrypto.hash}});const api=createBookmateBackend(host);api.setup_({name:'Owner',password:'owner-password'});const rpc=(action:string,payload:any={},token?:string)=>api.bookmate({action,payload,token}) as any;const op=rpc('auth.enter',{studentId:'20250105',name:'Owner',password:'owner-password'}).data;const invite=(studentId:string)=>rpc('invite.issue',{studentId},op.token).data?.code;const enter=(studentId:string,name:string,inviteCode=invite(studentId))=>rpc('auth.enter',{studentId,name,password:'password8',inviteCode}).data;return{api,host,rpc,op,invite,enter,now:(value:number)=>{now=value}}}
 it('requires a valid ID-bound single-use invite only for account creation and stores no raw invite',()=>{const {rpc,op,invite,enter,host}=fixture();expect(rpc('auth.enter',{studentId:'123',name:'Alice',password:'password8'}).error?.code).toBe('INVITE_REQUIRED');const code=invite('123');expect(typeof code).toBe('string');expect(JSON.stringify(host.inspect())).not.toContain(code);expect(rpc('auth.enter',{studentId:'456',name:'Bob',password:'password8',inviteCode:code}).error?.code).toBe('INVITE_INVALID');const a=enter('123','Alice',code);expect(a.member.studentId).toBe('123');expect(rpc('auth.enter',{studentId:'123',name:'Alice',password:'password8'}).ok).toBe(true);expect(rpc('invite.issue',{studentId:'789'},a.token).error?.code).toBe('FORBIDDEN');expect(rpc('invite.issue',{studentId:'123'},op.token).error?.code).toBe('ALREADY_REGISTERED');expect(rpc('invite.issue',{studentId:'20250105'},op.token).ok).toBe(false);expect(host.inspect()!.invites).toHaveLength(0)});
 it('expires invites and invalidates replacement codes',()=>{const {rpc,invite,now}=fixture();const old=invite('123'),replacement=invite('123');expect(rpc('auth.enter',{studentId:'123',name:'Alice',password:'password8',inviteCode:old}).error?.code).toBe('INVITE_INVALID');now(1_000_000+86400001);expect(rpc('auth.enter',{studentId:'123',name:'Alice',password:'password8',inviteCode:replacement}).error?.code).toBe('INVITE_INVALID')});

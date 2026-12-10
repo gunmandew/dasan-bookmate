@@ -751,7 +751,7 @@ var BookmateGas = (() => {
     return { version: 1, revision: 0, defaultCohortId: "cohort-default", boardForm: normalizeBoardForm(void 0), site: { title: "\uB2E4\uC0B0\uC758 \uC11C\uC7AC", menus: { board: "\uAC8C\uC2DC\uD310", marathon: "\uBA85\uC608\uC758 \uC804\uB2F9", guest: "\uBC29\uBA85\uB85D", records: "\uB0B4 \uB3C5\uC11C \uAE30\uB85D", memos: "\uBA54\uBAA8 \uAD50\uD658" }, footer: "\uD568\uAED8 \uC77D\uB294 \uC2DC\uAC04", descriptions: { board: "\uD568\uAED8 \uC77D\uACE0 \uB098\uB220\uC694.", guest: "\uC778\uC0AC\uB97C \uB0A8\uACA8 \uC8FC\uC138\uC694.", records: "\uB0B4 \uB3C5\uC11C \uAE30\uB85D", marathon: "\uD568\uAED8 \uC77D\uB294 \uC2DC\uAC04" } }, cohorts: [{ id: "cohort-default", title: "\uB3C5\uC11C\uD074\uB7FD 1\uAE30", bookTitle: "", requiredWeeks: [1, 2, 3], participantIds: [], archived: false }] };
   }
   function emptyDb() {
-    return { version: 1, members: [], invites: [], tokens: [], failures: [], personal: [], posts: [], guestbook: [], comments: [], requests: [], settings: initialSettings(), garbagePhotos: [] };
+    return { version: 1, members: [], allowedStudents: [], invites: [], tokens: [], failures: [], personal: [], posts: [], guestbook: [], comments: [], requests: [], settings: initialSettings(), garbagePhotos: [] };
   }
   function emptyPersonal(m) {
     return { version: 1, profile: { studentId: m.studentId, name: m.name, nickname: author(m), color: "#344d81" }, posts: [], guestbook: [], sessions: [], active: null };
@@ -821,6 +821,7 @@ var BookmateGas = (() => {
       if (!d) fail("NOT_CONFIGURED", "\uC6B4\uC601\uC790\uAC00 \uC11C\uBC84 \uCD08\uAE30 \uC124\uC815\uC744 \uC644\uB8CC\uD574\uC57C \uD574\uC694.");
       const result = clone(d);
       result.invites ?? (result.invites = []);
+      result.allowedStudents ?? (result.allowedStudents = []);
       for (const account of result.members) account.publicId ?? (account.publicId = crypto2.hash("bookmate-public:" + account.salt + ":" + account.studentId).slice(0, 32));
       (_a = result.settings).revision ?? (_a.revision = 0);
       if (["\uB3C5\uC11C\uB9C8\uB77C\uD1A4", "\uB3C5\uC11C \uB9C8\uB77C\uD1A4"].includes(result.settings.site.menus.marathon)) result.settings.site.menus.marathon = "\uBA85\uC608\uC758 \uC804\uB2F9";
@@ -967,19 +968,65 @@ var BookmateGas = (() => {
         if (f && f.blockedUntil > now) fail("THROTTLED", "\uC7A0\uC2DC \uB4A4 \uB2E4\uC2DC \uB85C\uADF8\uC778\uD574 \uC8FC\uC138\uC694.");
         let account = d.members.find((m2) => m2.studentId === sid);
         const pw = password(p.password), name = text(p.name, 60, 1);
-        if (!account && sid === reserved || account && (!same(account.passwordHash, crypto2.password(pw, account.salt)) || account.name !== name)) rejected2("AUTH_INVALID", "\uD559\uBC88, \uC774\uB984, \uBE44\uBC00\uBC88\uD638\uB97C \uD655\uC778\uD574 \uC8FC\uC138\uC694.");
-        if (!account) {
-          if (typeof p.inviteCode !== "string" || !p.inviteCode.trim()) rejected2("INVITE_REQUIRED", "\uC6B4\uC601\uC790\uAC00 \uBC1C\uAE09\uD55C \uCD08\uB300 \uCF54\uB4DC\uB97C \uC785\uB825\uD574 \uC8FC\uC138\uC694.");
-          const code = text(p.inviteCode, 128, 1), invite = d.invites.find((i) => i.studentId === sid && i.expiresAt > now && same(i.hash, crypto2.hash(code)));
-          if (!invite) rejected2("INVITE_INVALID", "\uCD08\uB300 \uCF54\uB4DC\uC640 \uD559\uBC88\uC744 \uD655\uC778\uD574 \uC8FC\uC138\uC694.");
-          account = createAccount(d, p, "student");
-          d.invites = d.invites.filter((i) => i.studentId !== sid);
+        if (p.resetCode !== void 0) {
+          const code = text(p.resetCode, 128, 1);
+          const reset = d.invites.find((i) => i.purpose === "reset" && i.studentId === sid && i.expiresAt > now && same(i.hash, crypto2.hash(code)));
+          if (!account || account.role !== "student" || account.name !== name || !reset) rejected2("RESET_INVALID", "\uD559\uBC88, \uC774\uB984, \uC7AC\uC124\uC815 \uCF54\uB4DC\uB97C \uD655\uC778\uD574 \uC8FC\uC138\uC694.");
+          const target = account;
+          target.salt = random(16);
+          target.passwordHash = crypto2.password(pw, target.salt);
+          d.tokens = d.tokens.filter((token) => token.studentId !== sid);
+          d.invites = d.invites.filter((i) => i !== reset);
+          rotatePresenceEpoch();
+        } else {
+          if (!account && sid === reserved || account && (!same(account.passwordHash, crypto2.password(pw, account.salt)) || account.name !== name)) rejected2("AUTH_INVALID", "\uD559\uBC88, \uC774\uB984, \uBE44\uBC00\uBC88\uD638\uB97C \uD655\uC778\uD574 \uC8FC\uC138\uC694.");
+          if (!account) {
+            if (!d.allowedStudents.includes(sid) && !d.settings.cohorts.some((c) => !c.archived && c.participantIds.includes(sid))) {
+              if (typeof p.inviteCode !== "string" || !p.inviteCode.trim()) rejected2("INVITE_REQUIRED", "\uAC00\uC785 \uBA85\uB2E8\uC5D0 \uC5C6\uB294 \uD559\uBC88\uC774\uC5D0\uC694. \uC6B4\uC601\uC790\uC5D0\uAC8C \uD655\uC778\uD574 \uC8FC\uC138\uC694.");
+              const code = text(p.inviteCode, 128, 1);
+              const invite = d.invites.find((i) => !i.purpose && i.studentId === sid && i.expiresAt > now && same(i.hash, crypto2.hash(code)));
+              if (!invite) rejected2("INVITE_INVALID", "\uCD08\uB300 \uCF54\uB4DC\uC640 \uD559\uBC88\uC744 \uD655\uC778\uD574 \uC8FC\uC138\uC694.");
+            }
+            account = createAccount(d, p, "student");
+            d.invites = d.invites.filter((i) => i.studentId !== sid);
+          }
         }
         d.failures = d.failures.filter((f2) => f2.key !== key);
         return issue(d, account);
       }
       const m = authenticate(d, r.token);
       switch (r.action) {
+        case "operator.members":
+          operator(m);
+          return { members: d.members.filter((a) => a.role === "student").map(member), allowedStudents: d.allowedStudents };
+        case "operator.allowStudents": {
+          operator(m);
+          const ids = [...new Set(list(p.studentIds, 1e3).map(student))];
+          if (ids.includes(reserved)) fail("VALIDATION", "\uC6B4\uC601\uC790 \uD559\uBC88\uC740 \uAC00\uC785 \uBA85\uB2E8\uC5D0 \uCD94\uAC00\uD560 \uC218 \uC5C6\uC5B4\uC694.");
+          const next = [.../* @__PURE__ */ new Set([...d.allowedStudents, ...ids])];
+          if (next.length > 1e4) fail("VALIDATION", "\uAC00\uC785 \uBA85\uB2E8\uC740 10,000\uBA85\uAE4C\uC9C0 \uB4F1\uB85D\uD560 \uC218 \uC788\uC5B4\uC694.");
+          d.allowedStudents = next;
+          return d.allowedStudents;
+        }
+        case "operator.removeAllowed": {
+          operator(m);
+          const sid = student(p.studentId);
+          if (d.settings.cohorts.some((c) => !c.archived && c.participantIds.includes(sid))) fail("VALIDATION", "\uC774 \uD559\uBC88\uC740 \uCC38\uC5EC \uC911\uC778 \uAE30\uC218\uC758 \uBA85\uB2E8\uC5D0\uC11C\uB3C4 \uC81C\uAC70\uD574\uC57C \uD574\uC694.");
+          d.allowedStudents = d.allowedStudents.filter((id2) => id2 !== sid);
+          d.invites = d.invites.filter((i) => i.studentId !== sid || i.purpose === "reset");
+          return d.allowedStudents;
+        }
+        case "operator.issueReset": {
+          operator(m);
+          const sid = student(p.studentId);
+          if (!d.members.some((a) => a.role === "student" && a.studentId === sid)) fail("NOT_FOUND", "\uAC00\uC785\uD55C \uD559\uC0DD \uD559\uBC88\uC744 \uD655\uC778\uD574 \uC8FC\uC138\uC694.");
+          const code = random(16);
+          const expiresAt = host.now() + 18e5;
+          d.invites = d.invites.filter((i) => i.expiresAt > host.now() && (i.studentId !== sid || i.purpose !== "reset"));
+          d.invites.push({ studentId: sid, hash: crypto2.hash(code), expiresAt, purpose: "reset" });
+          d.failures = d.failures.filter((f) => f.key !== crypto2.hash(sid));
+          return { code, expiresAt };
+        }
         case "invite.issue": {
           operator(m);
           const sid = student(p.studentId);
@@ -1251,8 +1298,8 @@ var BookmateGas = (() => {
     }
     return { bookmate: bookmate2, setup_: setup_2, resetPassword_: resetPassword_2 };
   }
-  var READ_ACTIONS = /* @__PURE__ */ new Set(["presence.sync", "auth.current", "member.list", "library.load", "library.shared", "marathon.list", "operator.load", "comments.list", "photo.get", "report.collect"]);
-  var ACTIONS = /* @__PURE__ */ new Set(["presence.sync", "invite.issue", "auth.enter", "auth.current", "auth.leave", "auth.password", "member.update", "member.list", "library.load", "library.shared", "marathon.list", "library.save", "operator.load", "operator.save", "cohort.join", "comments.list", "comments.add", "comments.remove", "comments.removeForPost", "photo.get", "report.collect"]);
+  var READ_ACTIONS = /* @__PURE__ */ new Set(["operator.members", "presence.sync", "auth.current", "member.list", "library.load", "library.shared", "marathon.list", "operator.load", "comments.list", "photo.get", "report.collect"]);
+  var ACTIONS = /* @__PURE__ */ new Set(["operator.members", "operator.allowStudents", "operator.removeAllowed", "operator.issueReset", "presence.sync", "invite.issue", "auth.enter", "auth.current", "auth.leave", "auth.password", "member.update", "member.list", "library.load", "library.shared", "marathon.list", "library.save", "operator.load", "operator.save", "cohort.join", "comments.list", "comments.add", "comments.remove", "comments.removeForPost", "photo.get", "report.collect"]);
   function photoMime(bytes) {
     if (bytes.length >= 8 && [137, 80, 78, 71, 13, 10, 26, 10].every((v, i) => bytes[i] === v)) return "image/png";
     if (bytes.length >= 3 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return "image/jpeg";
@@ -1261,7 +1308,7 @@ var BookmateGas = (() => {
   }
 
   // apps-script/gas.ts
-  var ARRAY_TABLES = ["members", "invites", "tokens", "failures", "personal", "posts", "guestbook", "comments", "requests", "garbagePhotos"];
+  var ARRAY_TABLES = ["members", "allowedStudents", "invites", "tokens", "failures", "personal", "posts", "guestbook", "comments", "requests", "garbagePhotos"];
   var TABLES2 = [...ARRAY_TABLES, "settings"];
   function encodeDatabaseRows(db) {
     const rows = [], counts = {};
@@ -1282,7 +1329,7 @@ var BookmateGas = (() => {
     if (manifest.version !== 1) throw Error("Unsupported database version");
     const db = { version: 1 };
     for (const table of TABLES2) {
-      const count = manifest.counts[table] ?? (table === "invites" ? 0 : void 0);
+      const count = manifest.counts[table] ?? (table === "invites" || table === "allowedStudents" ? 0 : void 0);
       if (!Number.isSafeInteger(count) || count < 0) throw Error("Invalid record count");
       const records = [];
       for (let i = 0; i < count; i++) {
