@@ -4,7 +4,8 @@ test.use({storageState:{cookies:[],origins:[]}});
 
 test('a visitor can leave a greeting and keep an unfinished post through login',async({page})=>{
  await page.goto('/');
- await page.getByRole('button',{name:'서재 둘러보기',exact:true}).click();
+ await expect(page.getByRole('button',{name:'환경 설정',exact:true})).toBeVisible();
+ await expect(page.getByLabel('학번',{exact:true})).toHaveCount(0);
  await page.getByRole('button',{name:'환경 설정',exact:true}).click();
  await page.getByLabel('2D 모드').check();
  await page.keyboard.press('Escape');
@@ -37,7 +38,8 @@ test('a visitor can leave a greeting and keep an unfinished post through login',
 
 test('a visitor starts reading without login and saves the completed session after login',async({page})=>{
  await page.goto('/');
- await page.getByRole('button',{name:'서재 둘러보기',exact:true}).click();
+ await expect(page.getByRole('button',{name:'환경 설정',exact:true})).toBeVisible();
+ await expect(page.getByLabel('학번',{exact:true})).toHaveCount(0);
  await page.getByRole('button',{name:'환경 설정',exact:true}).click();
  await page.getByLabel('2D 모드').check();
  await page.keyboard.press('Escape');

@@ -30,6 +30,14 @@ const VISITOR_NICKNAME='dasan-bookmate-visitor-nickname';
 function visitorNickname(){try{return localStorage.getItem(VISITOR_NICKNAME)?.slice(0,16)||'방문자'}catch{return '방문자'}}
 type Entry={user:Member;initial:State;settings:OperatorState};
 type VisitorLibrary=Pick<State,'posts'|'guestbook'>&{settings:OperatorState};
+function createVisitorEntry(){
+ return {
+  visitorKey:crypto.randomUUID(),
+  user:{studentId:'visitor',name:'방문자',nickname:'방문자'},
+  initial:{...SEED,profile:{...SEED.profile,nickname:visitorNickname(),koriId:randomKoriId()}},
+  settings:loadOperatorState(),
+ };
+}
 async function loadEntry(input?:AuthInput){
  if(remoteEnabled()){
   if(input)void import('./scene').catch(()=>{});
@@ -43,19 +51,23 @@ async function loadEntry(input?:AuthInput){
  return {user,initial,settings};
 }
 export default function App(){
- const [session,setSession]=useState<Entry|null>(null);const [booting,setBooting]=useState(true);const [error,setError]=useState('');
- useEffect(()=>{const expired=()=>{setSession(null);setError('로그인 시간이 만료됐어요. 다시 입장해 주세요.')};window.addEventListener('bookmate-session-expired',expired);return()=>window.removeEventListener('bookmate-session-expired',expired)},[]);
- useEffect(()=>{let cancelled=false;void(async()=>{try{const entry=await loadEntry();if(!cancelled)setSession(entry)}catch{if(!cancelled)setError('기록을 불러오지 못했어요. 잠시 뒤 다시 입장해 주세요.')}finally{if(!cancelled)setBooting(false)}})();return()=>{cancelled=true}},[]);
- const [visitorKey,setVisitorKey]=useState<string>();
- const browse=()=>{
-  const key=crypto.randomUUID();
-  setVisitorKey(key);
-  setSession({user:{studentId:'visitor',name:'방문자',nickname:'방문자'},
-   initial:{...SEED,profile:{...SEED.profile,nickname:visitorNickname(),koriId:randomKoriId()}},settings:loadOperatorState()});
- };
- if(booting)return <main className="member-entry" role="status">서재를 준비하는 중…</main>;
- if(!session)return <MemberEntry onBrowse={browse} error={error} onEnter={async input=>{const entry=await loadEntry(input);setError('');setSession(entry)}}/>;
- return <LibraryApp visitorKey={visitorKey} onUpgrade={entry=>{setVisitorKey(undefined);setSession(entry)}} key={session.user.studentId} user={session.user} initial={session.initial} initialSettings={session.settings} onLogout={async()=>{if(!visitorKey)await authRepository.leave();setVisitorKey(undefined);setSession(null)}} onMemberChange={async nickname=>{const user=await authRepository.update!(nickname);setSession(s=>s?{...s,user}:s)}}/>;
+ const [session,setSession]=useState<(Entry&{visitorKey?:string})|null>(null);
+ useEffect(()=>{
+  const expired=()=>setSession(current=>current?.visitorKey?current:createVisitorEntry());
+  window.addEventListener('bookmate-session-expired',expired);
+  return()=>window.removeEventListener('bookmate-session-expired',expired);
+ },[]);
+ useEffect(()=>{
+  let cancelled=false;
+  void loadEntry().then(entry=>{if(!cancelled)setSession(entry??createVisitorEntry())})
+    .catch(()=>{if(!cancelled)setSession(createVisitorEntry())});
+  return()=>{cancelled=true};
+ },[]);
+ if(!session)return <main className="member-entry" role="status">서재를 준비하는 중…</main>;
+ return <LibraryApp visitorKey={session.visitorKey} onUpgrade={setSession}
+  key={session.user.studentId} user={session.user} initial={session.initial} initialSettings={session.settings}
+  onLogout={async()=>{await authRepository.leave();setSession(createVisitorEntry())}}
+  onMemberChange={async nickname=>{const user=await authRepository.update!(nickname);setSession(s=>s?{...s,user}:s)}}/>;
 }
 function LibraryApp({user,initial,initialSettings,onLogout,onMemberChange,visitorKey,onUpgrade}:{user:Member;initial:State;initialSettings:OperatorState;onLogout:()=>Promise<void>;onMemberChange:(nickname:string)=>Promise<void>;visitorKey?:string;onUpgrade:(entry:Entry)=>void}){
  const [pendingLogin,setPendingLogin]=useState<{save:(entry:Entry)=>Promise<Entry>;cancel:()=>void}|null>(null);
@@ -165,7 +177,7 @@ function LibraryApp({user,initial,initialSettings,onLogout,onMemberChange,visito
   {tabOwner==='blocked'&&<div className="duplicate-tab" role="dialog" aria-modal="true" aria-label="다중 탭 이용 안내"><BookOpen size={40}/><h2>이미 다른 탭에서 서재를 이용하고 있어요.</h2><p>독서 기록이 겹치지 않도록 한 탭에서만 사용할 수 있어요.<br/>다른 서재 탭을 닫고 이 페이지를 새로고침해 주세요.</p><button autoFocus className="primary" onClick={()=>location.reload()}>다시 확인하기</button></div>}
   {saveError&&<div className="storage-error" role="alert">{remoteEnabled()?(saveErrorMessage||'서버에 아직 저장되지 않은 변경 사항이 있어요. 다시 저장해 주세요. 다른 기기와 충돌한 경우 입력 내용을 복사한 뒤 새로고침해 주세요.'):'브라우저 저장 공간이 부족하거나 차단되어 변경 사항을 저장하지 못했습니다. 기록을 내보내고 저장 공간을 확인해 주세요.'}<button className="outline" disabled={retryingSave} onClick={async()=>{setRetryingSave(true);try{await libraryRepository.save(user.studentId,stateRef.current);setSaveError(false)}catch(error){setSaveError(true);setSaveErrorMessage(error instanceof Error?error.message:'저장하지 못했어요.')}finally{setRetryingSave(false)}}}>{retryingSave?'저장 중…':'다시 저장'}</button></div>}
   {toast&&<div className="toast" role="status"><Check size={17}/>{toast}<button aria-label="알림 닫기" onClick={()=>setToast('')}><X size={14}/></button></div>}
-  {pendingLogin&&<Modal title="로그인하고 저장" onClose={cancelLogin}><MemberEntry embedded onEnter={async input=>{
+  {pendingLogin&&<Modal title="로그인하고 저장" onClose={cancelLogin}><MemberEntry onEnter={async input=>{
    loginBusyRef.current=true;
    setLoginBusy(true);
    try{
@@ -226,7 +238,7 @@ function LibraryApp({user,initial,initialSettings,onLogout,onMemberChange,visito
     try{localStorage.setItem(VISITOR_NICKNAME,displayName)}catch{/* Keep the name for this visit. */}
     setState(s=>({...s,profile:{...s.profile,nickname:displayName}}));
     close();
-   }}><label>방문자 닉네임<input value={nickname} onChange={e=>setNickname(e.target.value)} maxLength={16} placeholder="방문자"/></label><button className="primary full">닉네임 저장</button></form><button className="primary" onClick={()=>void requestLogin(async entry=>entry).catch(()=>{})}>로그인</button><button className="outline" onClick={()=>void onLogout()}>서재 나가기</button></>}
+   }}><label>방문자 닉네임<input value={nickname} onChange={e=>setNickname(e.target.value)} maxLength={16} placeholder="방문자"/></label><button className="primary full">닉네임 저장</button></form><button className="outline" onClick={()=>void requestLogin(async entry=>entry).catch(()=>{})}>기존 계정으로 로그인</button></>}
    {modal==='profile'&&!visitorKey&&<form className="profile-form" onSubmit={async e=>{e.preventDefault();try{await onMemberChange(nickname.trim())}catch{notify('프로필을 저장하지 못했어요.');return}setState(s=>({...s,profile:{...s.profile,nickname:nickname.trim()||user.name,color:avatar,koriId:portrait}}));close();notify('저장했습니다.')}}><div className="member-details"><span>학번 {user.studentId}</span><span>{user.name}</span></div><div className="kori-profile-picker"><KoriAvatar id={portrait} className="kori-profile-preview"/><span>{koriPortrait(portrait).label} 코리</span><button type="button" className="outline" onClick={()=>setPortrait(randomKoriId(portrait))}>다른 코리 뽑기</button></div><label>닉네임<input value={nickname} onChange={e=>setNickname(e.target.value)} maxLength={16} placeholder="선택 · 비워 두면 이름 표시"/></label><fieldset><legend>외투 색상</legend><div className="color-options">{COAT_COLORS.map(c=><button type="button" aria-label={c.name} aria-pressed={avatar===c.value} className={avatar===c.value?'selected':''} key={c.value} onClick={()=>setAvatar(c.value)}><span style={{background:c.value}}>{avatar===c.value&&<Check size={17}/>}</span>{c.name}</button>)}</div></fieldset><button className="primary full">저장하기</button><p className="fine-print">{remoteEnabled()?'학번과 비밀번호로 다른 기기에서도 내 기록을 불러올 수 있어요.':'학번 기준으로 이 브라우저의 독서 기록을 불러옵니다. 실제 본인 인증은 아직 연결되지 않았어요.'}</p>{remoteEnabled()&&<PasswordChange disabled={!!state.active} onChanged={()=>location.reload()}/>}<button type="button" className="outline full" disabled={!!state.active} onClick={()=>void onLogout().catch(()=>notify('로그아웃하지 못했어요.'))}>로그아웃</button>{state.active&&<p className="fine-print">독서를 마무리한 뒤 로그아웃할 수 있어요.</p>}</form>}
    {modal==='settings'&&<div className="settings"><p className="modal-description"></p><label className="setting-row"><span><strong>그림자 켜기</strong><small>느린 기기에서는 꺼 두면 더 부드러워요.</small></span><input type="checkbox" checked={shadows} onChange={e=>setShadows(e.target.checked)}/></label><label className="setting-row"><span><strong>애니메이션 최소화</strong><small>캐릭터의 걷기와 독서 움직임을 줄여요.</small></span><input type="checkbox" checked={reduced} onChange={e=>setReduced(e.target.checked)}/></label><label className="setting-row"><span><strong>2D 모드</strong><small>3D 없이 자리 선택과 독서 기능을 이용해요.</small></span><input type="checkbox" checked={twoD} onChange={e=>setTwoD(e.target.checked)}/></label><fieldset className="ambience-options"><legend>환경음</legend><button type="button" className="outline" aria-pressed={!muted&&ambienceSound==='fireplace'} disabled={soundBusy} onClick={()=>void toggleSound('fireplace')}>장작 소리</button><button type="button" className="outline" aria-pressed={!muted&&ambienceSound==='rain'} disabled={soundBusy} onClick={()=>void toggleSound('rain')}>빗소리</button><button type="button" className="outline" aria-pressed={muted} disabled={soundBusy} onClick={()=>void toggleSound('off')}>끄기</button></fieldset><label>환경음 볼륨<input type="range" min="0" max="1" step="0.05" value={volume} onChange={e=>{setVolume(+e.target.value);audio.current?.volume(+e.target.value)}}/></label></div>}
    {modal==='help'&&<><p className="modal-description">우클릭 드래그: 카메라 회전 · 휠: 확대/축소</p><div className="help-list"><div><span>01</span><div><h3>이동</h3><p>WASD 또는 방향키로 화면 방향에 맞춰 이동해요. 모바일에서는 왼쪽 아래 조이스틱을 드래그하세요.</p></div></div><div><span>02</span><div><h3>상호작용</h3><p>의자에 가까이 가서 E를 누르거나 의자를 클릭하세요. 게시판·방명록·독서 기록대도 직접 다가가 E로 열어요. 이동이 어려우면 설정의 2D 모드에서 24개의 좌석을 바로 고를 수 있어요.</p></div></div><div><span>03</span><div><h3>독서</h3><p>책 제목을 적고 시작하면 탭을 바꿔도 시간이 이어져요. 앉은 상태에서 스페이스바로도 시작할 수 있어요. 종료하거나 일어날 때 마지막으로 읽은 쪽을 기록해요. 제목과 쪽수는 비워 두어도 괜찮아요. 새로고침 후에는 이어 읽기 여부를 확인해요.</p></div></div></div><div className="inline-note">E: 착석 / 일어나기 · ESC: 창 닫기 · 휠 또는 + / −: 제한된 줌<br/>{remoteEnabled()?'이 앱의 글과 사진은 가입한 참가자에게 공유됩니다.':'실제 학생 정보 대신 닉네임과 테스트 글만 입력해 주세요.'}</div><button className="primary full" onClick={close}>닫기<ArrowRight size={16}/></button></>}
