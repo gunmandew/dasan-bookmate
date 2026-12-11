@@ -1,0 +1,67 @@
+import {expect,test} from '@playwright/test';
+
+test.use({storageState:{cookies:[],origins:[]}});
+
+test('a visitor can leave a greeting and keep an unfinished post through login',async({page})=>{
+ await page.goto('/');
+ await page.getByRole('button',{name:'서재 둘러보기',exact:true}).click();
+ await page.getByRole('button',{name:'환경 설정',exact:true}).click();
+ await page.getByLabel('2D 모드').check();
+ await page.keyboard.press('Escape');
+ await page.getByRole('button',{name:'프로필 설정'}).click();
+ await page.getByLabel('방문자 닉네임').fill('책친구');
+ await page.getByRole('button',{name:'닉네임 저장'}).click();
+ await page.getByRole('button',{name:'방명록',exact:true}).click();
+ await page.getByLabel('방명록 내용').fill('방문 인사');
+ await page.getByRole('button',{name:'방명록 남기기'}).click();
+ await expect(page.getByText('방문 인사',{exact:true})).toBeVisible();
+ await expect(page.getByText('책친구 · 방문자',{exact:false})).toBeVisible();
+ await page.keyboard.press('Escape');
+ await page.getByRole('button',{name:'게시판',exact:true}).click();
+ await page.getByRole('button',{name:'기록 남기기'}).click();
+ const body=page.getByLabel('내용',{exact:true});
+ await body.fill('로그인 전에 쓴 독서 인증');
+ await page.getByLabel('제목',{exact:true}).fill('방문자 독서 인증');
+ await page.getByRole('button',{name:'저장하기',exact:true}).click();
+ const login=page.getByRole('dialog',{name:'로그인하고 저장'});
+ await expect(login).toBeVisible();
+ await login.getByRole('button',{name:'닫기'}).click();
+ await expect(body).toHaveValue('로그인 전에 쓴 독서 인증');
+ await page.getByRole('button',{name:'저장하기',exact:true}).click();
+ await login.getByLabel('학번',{exact:true}).fill('123456');
+ await login.getByLabel('이름',{exact:true}).fill('테스트');
+ await login.getByRole('button',{name:'서재 입장'}).click();
+ await expect(login).toHaveCount(0);
+ expect(await page.evaluate(()=>localStorage.getItem('dasan-bookmate-board-v1'))).toContain('로그인 전에 쓴 독서 인증');
+});
+
+test('a visitor starts reading without login and saves the completed session after login',async({page})=>{
+ await page.goto('/');
+ await page.getByRole('button',{name:'서재 둘러보기',exact:true}).click();
+ await page.getByRole('button',{name:'환경 설정',exact:true}).click();
+ await page.getByLabel('2D 모드').check();
+ await page.keyboard.press('Escape');
+ await page.getByRole('button',{name:'자리 선택',exact:true}).click();
+ await page.getByRole('button',{name:'좌석 1-1',exact:true}).click();
+ await page.getByRole('button',{name:'독서 시작',exact:false}).click();
+ await page.getByLabel('책 제목 (선택)').fill('방문자 독서');
+ await page.getByRole('button',{name:'독서 시작하기'}).click();
+ await page.getByRole('button',{name:'독서 종료',exact:true}).click();
+ const pages=page.getByLabel('마지막으로 읽은 쪽 (선택)');
+ await pages.fill('36');
+ await page.getByRole('button',{name:'독서 기록 저장',exact:true}).click();
+ const login=page.getByRole('dialog',{name:'로그인하고 저장'});
+ await login.getByRole('button',{name:'닫기'}).click();
+ await expect(pages).toHaveValue('36');
+ await page.getByRole('button',{name:'독서 기록 저장',exact:true}).click();
+ await login.getByLabel('학번',{exact:true}).fill('123456');
+ await login.getByLabel('이름',{exact:true}).fill('테스트');
+ await login.getByRole('button',{name:'서재 입장'}).click();
+ await expect(login).toHaveCount(0);
+ await page.getByRole('button',{name:'환경 설정',exact:true}).click();
+ await page.getByLabel('2D 모드').check();
+ await page.keyboard.press('Escape');
+ await page.getByRole('button',{name:'독서 기록',exact:false}).click();
+ await expect(page.getByTestId('session-record')).toContainText('방문자 독서');
+ await expect(page.getByTestId('session-record')).toContainText('36쪽까지');
+});

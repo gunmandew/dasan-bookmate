@@ -1,5 +1,33 @@
 import {it,expect} from 'vitest';
 import {createBookmateBackend,createMemoryHost,passwordCrypto} from '../apps-script/backend';
+it('shows only explicitly public notices and anonymous guest entries to visitors',()=>{
+ const {rpc,op,enter}=fixture();
+ const visitorKey='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa';
+ const {state}=rpc('library.load',{},op.token).data;
+ const notice={id:'open',type:'notice',title:'공개 안내',body:'Welcome',week:0,publicNotice:true};
+ const privateNotice={...notice,id:'private',publicNotice:false};
+ expect(rpc('library.save',{personal:state,expectedRevision:0,posts:{put:[notice,privateNotice]}},op.token).ok).toBe(true);
+ const student=enter('123','Student');
+ const studentState=rpc('library.load',{},student.token).data.state;
+ const reading={...notice,id:'assignment',type:'reading',week:1};
+ expect(rpc('library.save',{personal:studentState,expectedRevision:0,posts:{put:[reading]}},student.token).ok).toBe(true);
+ const entry={visitorKey,id:'visitor-note',body:'반가워요',nickname:'책친구'};
+ expect(rpc('visitor.guestbook',entry).ok).toBe(true);
+ expect(rpc('visitor.guestbook',entry).data).toHaveLength(1);
+ expect(rpc('visitor.guestbook',{...entry,id:'spam'}).error.code).toBe('THROTTLED');
+ const library=rpc('visitor.library').data;
+ expect(library.posts.map((p:{id:string})=>p.id)).toEqual(['open']);
+ expect(library.posts[0].ownerId).toBeUndefined();
+ expect(library.settings.cohorts[0].participantIds).toEqual([]);
+ expect(library.guestbook[0]).toMatchObject({author:'책친구 · 방문자',body:entry.body});
+ expect(library.guestbook[0].ownerId).toBeUndefined();
+ expect(rpc('library.shared').error.code).toBe('AUTH_EXPIRED');
+ const pose={x:1,z:2,yaw:0,color:'#344d81',seatId:null,reading:true,bookTitle:'Private book'};
+ expect(rpc('presence.sync',pose,student.token).ok).toBe(true);
+ const peers=rpc('visitor.presence',{...pose,visitorKey}).data;
+ expect(peers[0]).toMatchObject({nickname:'접속자',bookTitle:''});
+ expect(rpc('presence.sync',pose,student.token).data[0]).toMatchObject({nickname:'방문자',bookTitle:'',reading:false});
+});
 it('returns posts written after another reader entered',()=>{
  const {rpc,enter}=fixture();
  const reader=enter('321','Reader');

@@ -911,6 +911,7 @@ var BookmateGas = (() => {
       else if (old && old.scope !== "library" && m.role !== "operator") fail("FORBIDDEN");
       const p = { id: pid, owner: old?.owner ?? "local", ownerId: old?.ownerId ?? m.studentId, author: old?.author ?? author(m), type, title: text(v.title, 300), body: text(v.body, 1e4, 1), week: integer(v.week, 0, 12), createdAt: old?.createdAt ?? host.now(), cohortId: cid, revision: revision + 1 };
       if (scope) p.scope = scope;
+      if (type === "notice" && m.role === "operator" && v.publicNotice === true) p.publicNotice = true;
       for (const k of ["bookTitle", "quote", "bookIsbn", "koriId"]) if (v[k] !== void 0) p[k] = text(v[k], k === "quote" || k === "bookTitle" ? 200 : 120);
       if (v.bookCoverUrl !== void 0) p.bookCoverUrl = safeUrl(v.bookCoverUrl);
       if (v.pageNumber !== void 0) p.pageNumber = integer(v.pageNumber, 0, 1e7);
@@ -1250,7 +1251,7 @@ var BookmateGas = (() => {
           fail("UNKNOWN_ACTION", "\uC9C0\uC6D0\uD558\uC9C0 \uC54A\uB294 \uC694\uCCAD\uC774\uC5D0\uC694.");
       }
     }
-    function syncPresence(m, p) {
+    function syncPresence(m, p, visitor = false) {
       const finite = (v, min, max) => {
         if (typeof v !== "number" || !Number.isFinite(v) || v < min || v > max) fail("VALIDATION");
         return v;
@@ -1267,7 +1268,7 @@ var BookmateGas = (() => {
       } catch {
       }
       const live = cached.filter((row) => row && typeof row.accountId === "string" && row.expiresAt > host.now() && row.accountId !== m.studentId);
-      const peers = live.map((row) => row.peer);
+      const peers = live.map((row) => visitor ? { ...row.peer, nickname: "\uC811\uC18D\uC790", bookTitle: "" } : row.peer);
       live.push({ accountId: m.studentId, expiresAt: host.now() + 45e3, peer });
       host.cachePut("bookmate-presence-v1", JSON.stringify(live.slice(-80)), 45);
       return peers;
@@ -1310,6 +1311,45 @@ var BookmateGas = (() => {
       }
       return syncPresence(ticket.identity, p);
     }
+    function visitorIdentity(p) {
+      const key = text(p.visitorKey, 36, 36);
+      if (!/^[0-9a-f-]{36}$/.test(key)) fail("VALIDATION");
+      const publicId = crypto2.hash("visitor:" + key).slice(0, 32);
+      return { studentId: "visitor-" + publicId, publicId, nickname: "\uBC29\uBB38\uC790", name: "\uBC29\uBB38\uC790", role: "student" };
+    }
+    function publicLibrary(d) {
+      const settings = initialSettings();
+      settings.site = d.settings.site;
+      settings.defaultCohortId = d.settings.defaultCohortId;
+      settings.cohorts = d.settings.cohorts.map(({ id: id2, title, requiredWeeks, archived }) => ({ id: id2, title, requiredWeeks, archived, bookTitle: "", participantIds: [] }));
+      const posts = d.posts.filter((p) => p.type === "notice" && p.publicNotice === true).map((p) => ({
+        id: p.id,
+        cohortId: p.cohortId,
+        owner: "public",
+        author: "\uC6B4\uC601\uC790",
+        title: p.title,
+        body: p.body,
+        createdAt: p.createdAt,
+        type: p.type,
+        week: 0
+      }));
+      const guestbook = d.guestbook.filter((g) => g.owner === "visitor").map(({ id: id2, body, createdAt, author: author2 }) => ({ id: id2, body, createdAt, owner: "public", author: author2 }));
+      return { posts, guestbook, settings };
+    }
+    function visit(d, p) {
+      const actor = visitorIdentity(p), gid = id(p.id), body = text(p.body, 300, 1);
+      const nickname = p.nickname === void 0 ? "" : text(p.nickname, 16);
+      const author2 = nickname && nickname !== "\uBC29\uBB38\uC790" ? `${nickname} \xB7 \uBC29\uBB38\uC790` : "\uBC29\uBB38\uC790";
+      const existing = d.guestbook.find((g) => g.id === gid);
+      if (existing) {
+        if (existing.ownerId !== actor.studentId || existing.body !== body) fail("CONFLICT");
+        return publicLibrary(d).guestbook;
+      }
+      if (d.guestbook.filter((g) => g.owner === "visitor" && host.now() - g.createdAt < 6e4).length >= 20 || d.guestbook.some((g) => g.ownerId === actor.studentId && host.now() - g.createdAt < 3e4)) fail("THROTTLED", "\uC7A0\uC2DC \uB4A4 \uB2E4\uC2DC \uB0A8\uACA8 \uC8FC\uC138\uC694.");
+      d.guestbook.push({ id: gid, owner: "visitor", ownerId: actor.studentId, author: author2, body, createdAt: host.now(), revision: 1 });
+      host.write(d);
+      return publicLibrary(d).guestbook;
+    }
     function publicResponse(d, value, actor) {
       if (!actor || actor.role === "operator") return clone(value);
       const opaque = (sid) => {
@@ -1330,7 +1370,14 @@ var BookmateGas = (() => {
           const r = object(request);
           if (typeof r.action !== "string" || !ACTIONS.has(r.action)) fail("UNKNOWN_ACTION");
           if (r.action === "presence.sync") return { ok: true, data: clone(presenceRequest(r)) };
-          const d = getDb(), actor = r.action === "auth.enter" ? void 0 : authenticate(d, r.token), data = publicResponse(d, dispatch(d, r, uploaded, deleted), actor);
+          if (r.action === "visitor.presence") {
+            const p = object(r.payload);
+            return { ok: true, data: syncPresence(visitorIdentity(p), { ...p, reading: false, bookTitle: "" }, true) };
+          }
+          const d = getDb();
+          if (r.action === "visitor.library") return { ok: true, data: publicLibrary(d) };
+          if (r.action === "visitor.guestbook") return { ok: true, data: visit(d, object(r.payload)) };
+          const actor = r.action === "auth.enter" ? void 0 : authenticate(d, r.token), data = publicResponse(d, dispatch(d, r, uploaded, deleted), actor);
           if (["auth.leave", "auth.password", "member.update"].includes(r.action)) rotatePresenceEpoch();
           if (READ_ACTIONS.has(r.action)) return { ok: true, data: clone(data) };
           d.garbagePhotos = d.garbagePhotos.filter((photo) => {
@@ -1388,7 +1435,7 @@ var BookmateGas = (() => {
     return { bookmate: bookmate2, setup_: setup_2, resetPassword_: resetPassword_2 };
   }
   var READ_ACTIONS = /* @__PURE__ */ new Set(["operator.members", "presence.sync", "auth.current", "member.list", "library.load", "library.shared", "marathon.list", "operator.load", "comments.list", "photo.get", "report.collect"]);
-  var ACTIONS = /* @__PURE__ */ new Set(["operator.deleteMember", "operator.setMemberDeleted", "operator.members", "operator.allowStudents", "operator.removeAllowed", "operator.issueReset", "presence.sync", "invite.issue", "auth.enter", "auth.current", "auth.leave", "auth.password", "member.update", "member.list", "library.load", "library.shared", "marathon.list", "library.save", "operator.load", "operator.save", "cohort.join", "comments.list", "comments.add", "comments.remove", "comments.removeForPost", "photo.get", "report.collect"]);
+  var ACTIONS = /* @__PURE__ */ new Set(["visitor.library", "visitor.guestbook", "visitor.presence", "operator.deleteMember", "operator.setMemberDeleted", "operator.members", "operator.allowStudents", "operator.removeAllowed", "operator.issueReset", "presence.sync", "invite.issue", "auth.enter", "auth.current", "auth.leave", "auth.password", "member.update", "member.list", "library.load", "library.shared", "marathon.list", "library.save", "operator.load", "operator.save", "cohort.join", "comments.list", "comments.add", "comments.remove", "comments.removeForPost", "photo.get", "report.collect"]);
   function photoMime(bytes) {
     if (bytes.length >= 8 && [137, 80, 78, 71, 13, 10, 26, 10].every((v, i) => bytes[i] === v)) return "image/png";
     if (bytes.length >= 3 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return "image/jpeg";

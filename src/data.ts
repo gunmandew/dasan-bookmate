@@ -4,7 +4,7 @@ import {validMemoPage} from './exchange';
 import {validKoriId} from './kori';
 import {normalizeGoalHours} from './marathon';
 import {parseState,normalizeBookTitle,validPagesRead,type Session} from './core';
-export type Post={photoId?:string;photoDataUrl?:string;clearPhoto?:boolean;scope?:'library';bookIsbn?:string;bookCoverUrl?:string;id:string;cohortId?:string;author:string;owner:string;ownerId?:string;week:number;type:'notice'|'prompt'|'mission'|'reading'|'memo';title:string;body:string;createdAt:number;readingSessionId?:string;pageNumber?:number;quote?:string;bookTitle?:string;koriId?:string};
+export type Post={publicNotice?:boolean;photoId?:string;photoDataUrl?:string;clearPhoto?:boolean;scope?:'library';bookIsbn?:string;bookCoverUrl?:string;id:string;cohortId?:string;author:string;owner:string;ownerId?:string;week:number;type:'notice'|'prompt'|'mission'|'reading'|'memo';title:string;body:string;createdAt:number;readingSessionId?:string;pageNumber?:number;quote?:string;bookTitle?:string;koriId?:string};
 export type Guest={id:string;author:string;owner:string;ownerId?:string;body:string;createdAt:number};
 export type State={version:1;profile:{nickname:string;color:string;koriId?:string;studentId?:string;name?:string};posts:Post[];guestbook:Guest[];sessions:Session[];active:Session|null;lastBookTitle?:string;marathonGoalHours?:number;currentCohortId?:string;memoReadPages?:Record<string,number>};
 export const STORAGE_KEY='dasan-bookmate-local-v1';
