@@ -2,6 +2,19 @@ import {expect,it,vi} from 'vitest';
 import * as T from 'three';
 import {FrontBoards} from '../src/frontBoards';
 import type {Post} from '../src/data';
+it('shows the reader’s own words on the memo wall when a quotation also exists',()=>{
+ const fillText=vi.fn();
+ vi.stubGlobal('document',{createElement:()=>({getContext:()=>({fillText,fillRect:vi.fn(),beginPath:vi.fn(),arc:vi.fn(),fill:vi.fn(),measureText:(s:string)=>({width:s.length*10})})})});
+ try{
+  const boards=new FrontBoards(new T.Scene());
+  const memo:Post={id:'memo',type:'memo',owner:'local',author:'나',week:1,title:'',bookTitle:'함께 읽는 책',quote:'책에서 인용한 문장',body:'내가 직접 남긴 메모',createdAt:1};
+  boards.update({posts:[],memoPosts:[memo],nickname:'나',seconds:0,goalHours:1});
+  const words=fillText.mock.calls.map(call=>call[0]);
+  expect(words).toContain(memo.body);
+  expect(words).not.toContain(memo.quote);
+  boards.dispose();
+ }finally{vi.unstubAllGlobals()}
+});
 it('renders loaded real top five rows independently of the personal goal',()=>{
  const contexts:Array<{fillText:ReturnType<typeof vi.fn>;fillRect:ReturnType<typeof vi.fn>}>=[];
  vi.stubGlobal('document',{createElement:()=>{const context={fillText:vi.fn(),fillRect:vi.fn(),beginPath:vi.fn(),arc:vi.fn(),fill:vi.fn(),measureText:(s:string)=>({width:s.length*10})};contexts.push(context);return{getContext:()=>context}}});
