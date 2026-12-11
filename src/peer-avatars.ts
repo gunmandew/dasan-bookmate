@@ -4,7 +4,7 @@ import {BEANBAG_POSE} from './beanbag-pose';
 import {buildMascot} from './mascot';
 import type {Peer} from './presence';
 
-type Avatar={root:T.Group;body:T.Group;book:T.Group;legs:T.Mesh[];arms:T.Group[];coat:T.MeshPhysicalMaterial;label:HTMLDivElement;name:HTMLElement;title:HTMLElement;peer:Peer;stride:number};
+type Avatar={root:T.Group;body:T.Group;book:T.Group;legs:T.Mesh[];arms:T.Group[];coat:T.MeshPhysicalMaterial;label:HTMLDivElement;name:HTMLElement;title:HTMLElement;peer:Peer;stride:number;sampleAt:number;duration:number;elapsed:number;fromX:number;fromZ:number};
 
 /** Geometry and fixed materials are shared; each visitor owns only a coat and DOM label. */
 export class PeerAvatars{
@@ -22,12 +22,20 @@ export class PeerAvatars{
   const root=this.makeTemplate().clone(true),coat=this.templateCoat!.clone();root.traverse(o=>{if(o instanceof T.Mesh&&o.material===this.templateCoat)o.material=coat});
   const label=document.createElement('div');label.className='world-book-label peer-label';label.setAttribute('role','note');label.dataset.peerId=peer.id;label.hidden=true;
   const name=document.createElement('strong'),title=document.createElement('span');name.style.display=title.style.display='block';title.style.overflow='hidden';title.style.textOverflow='ellipsis';title.style.maxWidth='250px';label.append(name,title);this.host.append(label);this.scene.add(root);
-  const avatar:Avatar={root,body:root.getObjectByName('peer-body') as T.Group,book:root.getObjectByName('peer-book') as T.Group,legs:[0,1].map(i=>root.getObjectByName(`peer-leg-${i}`) as T.Mesh),arms:[0,1].map(i=>root.getObjectByName(`peer-arm-${i}`) as T.Group),coat,label,name,title,peer,stride:0};
+  const avatar:Avatar={root,body:root.getObjectByName('peer-body') as T.Group,book:root.getObjectByName('peer-book') as T.Group,legs:[0,1].map(i=>root.getObjectByName(`peer-leg-${i}`) as T.Mesh),arms:[0,1].map(i=>root.getObjectByName(`peer-arm-${i}`) as T.Group),coat,label,name,title,peer,stride:0,sampleAt:performance.now(),duration:0,elapsed:0,fromX:peer.x,fromZ:peer.z};
   const seat=ALL_SEATS.find(seat=>seat.id===peer.seatId);root.position.set(seat?.x??peer.x,seat&&seat.kind!=='beanbag'?.24:0,seat?.z??peer.z);this.avatars.set(peer.id,avatar);return avatar;
  }
  update(peers:Peer[]){
   const ids=new Set(peers.map(peer=>peer.id));for(const [id,avatar]of this.avatars)if(!ids.has(id)){this.remove(avatar);this.avatars.delete(id)}
-  for(const peer of peers){if(!Number.isFinite(peer.x)||!Number.isFinite(peer.z)||!Number.isFinite(peer.yaw))continue;const avatar=this.avatars.get(peer.id)??this.create(peer);avatar.peer=peer;avatar.coat.color.set(peer.color);avatar.name.textContent=peer.nickname;avatar.title.textContent=peer.reading&&peer.bookTitle?`📖 ${peer.bookTitle}`:'';avatar.title.hidden=!avatar.title.textContent;avatar.label.title=[peer.nickname,avatar.title.textContent].filter(Boolean).join(' · ');avatar.label.setAttribute('aria-label',avatar.label.title);
+  for(const peer of peers){if(!Number.isFinite(peer.x)||!Number.isFinite(peer.z)||!Number.isFinite(peer.yaw))continue;const avatar=this.avatars.get(peer.id)??this.create(peer);const previous=avatar.peer, received=performance.now();
+   if(previous.x!==peer.x||previous.z!==peer.z||previous.seatId!==peer.seatId){
+    avatar.duration=Math.max(1.2,Math.min(3.4,(received-avatar.sampleAt)/1000));
+    avatar.elapsed=0;
+    avatar.fromX=avatar.root.position.x;
+    avatar.fromZ=avatar.root.position.z;
+   }
+   avatar.sampleAt=received;
+   avatar.peer=peer;avatar.coat.color.set(peer.color);avatar.name.textContent=peer.nickname;avatar.title.textContent=peer.reading&&peer.bookTitle?`📖 ${peer.bookTitle}`:'';avatar.title.hidden=!avatar.title.textContent;avatar.label.title=[peer.nickname,avatar.title.textContent].filter(Boolean).join(' · ');avatar.label.setAttribute('aria-label',avatar.label.title);
    const seat=ALL_SEATS.find(seat=>seat.id===peer.seatId),reclining=seat?.kind==='beanbag';avatar.body.position.set(0,reclining?BEANBAG_POSE.bodyY:0,reclining?BEANBAG_POSE.bodyZ:0);avatar.body.rotation.x=reclining?BEANBAG_POSE.bodyRotationX:0;avatar.book.visible=peer.reading;avatar.book.rotation.x=reclining?BEANBAG_POSE.bookRotationX:0;avatar.legs.forEach(leg=>{leg.position.z=reclining?BEANBAG_POSE.legZ:.015;leg.rotation.x=reclining?BEANBAG_POSE.legRotationX:seat?-1.1:0});avatar.arms.forEach(arm=>arm.rotation.x=peer.reading?-1.05:0);
    if(seat){avatar.root.position.set(seat.x,reclining?0:.24,seat.z);avatar.root.rotation.y=seat.rotation}
   }
@@ -39,16 +47,17 @@ export class PeerAvatars{
   for(const avatar of this.avatars.values()){
    const peer=avatar.peer;
    if(!peer.seatId){
-    const dx=peer.x-avatar.root.position.x,dz=peer.z-avatar.root.position.z;
-    const distance=Math.hypot(dx,dz);
-    const amount=distance<.015?1:smoothing;
-    avatar.root.position.x+=dx*amount;
-    avatar.root.position.z+=dz*amount;
+    avatar.elapsed+=frameSeconds;
+    const progress=avatar.duration===0?1:Math.min(avatar.elapsed/avatar.duration,1);
+    const x=T.MathUtils.lerp(avatar.fromX,peer.x,progress),z=T.MathUtils.lerp(avatar.fromZ,peer.z,progress);
+    const distance=Math.hypot(x-avatar.root.position.x,z-avatar.root.position.z);
+    avatar.root.position.x=x;
+    avatar.root.position.z=z;
     avatar.root.position.y=0;
     const delta=Math.atan2(Math.sin(peer.yaw-avatar.root.rotation.y),Math.cos(peer.yaw-avatar.root.rotation.y));
     avatar.root.rotation.y+=delta*smoothing;
-    const strideWeight=reduced?0:Math.min(1,distance*2);
-    avatar.stride=(avatar.stride+distance*amount*5)% (2*Math.PI);
+    const strideWeight=reduced?0:Math.min(1,distance/Math.max(.001,frameSeconds));
+    avatar.stride=(avatar.stride+distance*5)% (2*Math.PI);
     avatar.body.position.y=Math.abs(Math.sin(avatar.stride))*.05*strideWeight;
     avatar.legs.forEach((leg,i)=>{leg.rotation.x=Math.sin(avatar.stride+i*Math.PI)*.48*strideWeight});
    }

@@ -1,5 +1,38 @@
 import {it,expect} from 'vitest';
 import {createBookmateBackend,createMemoryHost,passwordCrypto} from '../apps-script/backend';
+it('returns posts written after another reader entered',()=>{
+ const {rpc,enter}=fixture();
+ const reader=enter('321','Reader');
+ const writer=enter('123','Writer');
+ expect(rpc('library.shared',{},reader.token).data.posts).toEqual([]);
+ const {state}=rpc('library.load',{},writer.token).data;
+ const post={id:'shared-post',type:'reading',title:'읽은 책',body:'오늘의 기록',week:1};
+ expect(rpc('library.save',{personal:state,expectedRevision:0,posts:{put:[post]}},writer.token).ok).toBe(true);
+ expect(rpc('library.shared',{},reader.token).data.posts[0]).toMatchObject(post);
+});
+it('erases account credentials while preserving anonymous records',()=>{
+ const {rpc,op,enter,host}=fixture();
+ const account=enter('123','Alice');
+ const {state}=rpc('library.load',{},account.token).data;
+ state.sessions=[{id:'finished',studentId:'123',startedAt:100,endedAt:1100,seconds:1,day:'2026-12-11'}];
+ const guestbook={put:[{id:'guest',owner:'local',body:'Hello'}]};
+ expect(rpc('library.save',{personal:state,expectedRevision:0,guestbook},account.token).ok).toBe(true);
+ const {publicId}=rpc('operator.members',{},op.token).data.members[0];
+ const target={studentId:'123',publicId};
+ expect(rpc('operator.deleteMember',target,account.token).error.code).toBe('FORBIDDEN');
+ expect(rpc('operator.deleteMember',target,op.token).ok).toBe(true);
+ expect(rpc('auth.current',{},account.token).error.code).toBe('AUTH_EXPIRED');
+ const db=host.inspect()!;
+ expect(db.members.some(member=>member.studentId==='123')).toBe(false);
+ expect(db.tokens.some(token=>token.studentId==='123')).toBe(false);
+ expect(db.personal[0].state.sessions[0]).toMatchObject({id:'finished',seconds:1});
+ expect(db.personal[0].state.sessions[0].studentId).toBeUndefined();
+ expect(db.guestbook[0]).toMatchObject({author:'익명 이용자',body:'Hello'});
+ expect(db.guestbook[0].ownerId).not.toBe('123');
+ const replacement=enter('123','New reader');
+ expect(rpc('library.load',{},replacement.token).data.state.sessions).toEqual([]);
+ expect(rpc('operator.deleteMember',target,op.token).error.code).toBe('CONFLICT');
+});
 it('allows only operators to delete and restore a student while keeping accounts and records linked',()=>{
  const {rpc,op,enter,host}=fixture();
  const student=enter('123','Alice');

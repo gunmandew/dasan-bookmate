@@ -1018,7 +1018,51 @@ var BookmateGas = (() => {
       switch (r.action) {
         case "operator.members":
           operator(m);
-          return { members: d.members.filter((a) => a.role === "student").map((a) => ({ ...member(a), deletedAt: a.deletedAt })), allowedStudents: d.allowedStudents };
+          return { members: d.members.filter((a) => a.role === "student").map((a) => ({ ...member(a), publicId: a.publicId, deletedAt: a.deletedAt })), allowedStudents: d.allowedStudents };
+        case "operator.deleteMember": {
+          operator(m);
+          const sid = student(p.studentId);
+          const account = d.members.find((a) => a.role === "student" && a.studentId === sid);
+          if (!account) fail("NOT_FOUND", "\uC774\uC6A9\uC790 \uBAA9\uB85D\uC744 \uC0C8\uB85C\uACE0\uCE68\uD574 \uC8FC\uC138\uC694.");
+          if (account.publicId !== p.publicId) fail("CONFLICT", "\uACC4\uC815\uC774 \uBCC0\uACBD\uB410\uC5B4\uC694. \uC774\uC6A9\uC790 \uBAA9\uB85D\uC744 \uC0C8\uB85C\uACE0\uCE68\uD574 \uC8FC\uC138\uC694.");
+          const archiveId = "anonymous-" + random(16), anonymous = "\uC775\uBA85 \uC774\uC6A9\uC790";
+          for (const row of d.personal.filter((row2) => row2.studentId === sid)) {
+            row.studentId = archiveId;
+            row.state = {
+              version: 1,
+              profile: { nickname: anonymous, color: DEFAULT_COAT },
+              posts: [],
+              guestbook: [],
+              active: null,
+              sessions: row.state.sessions.map((session) => ({ ...session, studentId: void 0 }))
+            };
+          }
+          for (const entries of [d.posts, d.guestbook]) {
+            for (const entry of entries.filter((entry2) => entry2.ownerId === sid)) {
+              entry.ownerId = archiveId;
+              entry.author = anonymous;
+              entry.revision++;
+              if ("koriId" in entry) delete entry.koriId;
+            }
+          }
+          for (const comment of d.comments.filter((comment2) => comment2.authorId === sid)) {
+            comment.authorId = archiveId;
+            comment.author = anonymous;
+          }
+          const cohorts = d.settings.cohorts.filter((c) => c.participantIds.includes(sid));
+          for (const c of cohorts) c.participantIds = c.participantIds.filter((id2) => id2 !== sid);
+          if (cohorts.length) d.settings.revision = (d.settings.revision ?? 0) + 1;
+          d.allowedStudents = d.allowedStudents.filter((id2) => id2 !== sid);
+          d.invites = d.invites.filter((invite) => invite.studentId !== sid);
+          d.requests = d.requests.filter((request) => request.studentId !== sid);
+          d.failures = d.failures.filter((entry) => entry.key !== crypto2.hash(sid));
+          for (const token of d.tokens.filter((token2) => token2.studentId === sid)) host.cachePut("bookmate-presence-auth:" + token.hash, "null", 1);
+          d.tokens = d.tokens.filter((token) => token.studentId !== sid);
+          d.members = d.members.filter((member2) => member2 !== account);
+          removePresence(sid);
+          rotatePresenceEpoch();
+          return { deleted: true };
+        }
         case "operator.setMemberDeleted": {
           operator(m);
           const sid = student(p.studentId);
@@ -1029,12 +1073,10 @@ var BookmateGas = (() => {
             account.deletedAt ?? (account.deletedAt = host.now());
             d.tokens = d.tokens.filter((token) => token.studentId !== sid);
             d.invites = d.invites.filter((invite) => invite.studentId !== sid);
-            const key = "bookmate-presence-v1";
-            const peers = JSON.parse(host.cacheGet(key) || "[]");
-            host.cachePut(key, JSON.stringify(peers.filter((row) => row.accountId !== sid)), 45);
+            removePresence(sid);
           } else delete account.deletedAt;
           rotatePresenceEpoch();
-          return { ...member(account), deletedAt: account.deletedAt };
+          return { ...member(account), publicId: account.publicId, deletedAt: account.deletedAt };
         }
         case "operator.allowStudents": {
           operator(m);
@@ -1238,6 +1280,16 @@ var BookmateGas = (() => {
       }
       return epoch;
     }
+    function removePresence(studentId) {
+      const key = "bookmate-presence-v1";
+      let peers = [];
+      try {
+        const cached = JSON.parse(host.cacheGet(key) || "[]");
+        if (Array.isArray(cached)) peers = cached;
+      } catch {
+      }
+      host.cachePut(key, JSON.stringify(peers.filter((row) => row && row.accountId !== studentId)), 45);
+    }
     function rotatePresenceEpoch() {
       host.cachePut("bookmate-presence-epoch", random(), 21600);
     }
@@ -1336,7 +1388,7 @@ var BookmateGas = (() => {
     return { bookmate: bookmate2, setup_: setup_2, resetPassword_: resetPassword_2 };
   }
   var READ_ACTIONS = /* @__PURE__ */ new Set(["operator.members", "presence.sync", "auth.current", "member.list", "library.load", "library.shared", "marathon.list", "operator.load", "comments.list", "photo.get", "report.collect"]);
-  var ACTIONS = /* @__PURE__ */ new Set(["operator.setMemberDeleted", "operator.members", "operator.allowStudents", "operator.removeAllowed", "operator.issueReset", "presence.sync", "invite.issue", "auth.enter", "auth.current", "auth.leave", "auth.password", "member.update", "member.list", "library.load", "library.shared", "marathon.list", "library.save", "operator.load", "operator.save", "cohort.join", "comments.list", "comments.add", "comments.remove", "comments.removeForPost", "photo.get", "report.collect"]);
+  var ACTIONS = /* @__PURE__ */ new Set(["operator.deleteMember", "operator.setMemberDeleted", "operator.members", "operator.allowStudents", "operator.removeAllowed", "operator.issueReset", "presence.sync", "invite.issue", "auth.enter", "auth.current", "auth.leave", "auth.password", "member.update", "member.list", "library.load", "library.shared", "marathon.list", "library.save", "operator.load", "operator.save", "cohort.join", "comments.list", "comments.add", "comments.remove", "comments.removeForPost", "photo.get", "report.collect"]);
   function photoMime(bytes) {
     if (bytes.length >= 8 && [137, 80, 78, 71, 13, 10, 26, 10].every((v, i) => bytes[i] === v)) return "image/png";
     if (bytes.length >= 3 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return "image/jpeg";

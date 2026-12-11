@@ -101,7 +101,46 @@ export function createBookmateBackend(host:BackendHost){
  }
  const m=authenticate(d,r.token);
  switch(r.action){
- case 'operator.members':operator(m);return {members:d.members.filter(a=>a.role==='student').map(a=>({...member(a),deletedAt:a.deletedAt})),allowedStudents:d.allowedStudents};
+ case 'operator.members':operator(m);return {members:d.members.filter(a=>a.role==='student').map(a=>({...member(a),publicId:a.publicId,deletedAt:a.deletedAt})),allowedStudents:d.allowedStudents};
+ case 'operator.deleteMember':{
+  operator(m);
+  const sid=student(p.studentId);
+  const account=d.members.find(a=>a.role==='student'&&a.studentId===sid);
+  if(!account)fail('NOT_FOUND','이용자 목록을 새로고침해 주세요.');
+  if(account.publicId!==p.publicId)fail('CONFLICT','계정이 변경됐어요. 이용자 목록을 새로고침해 주세요.');
+
+  const archiveId='anonymous-'+random(16), anonymous='익명 이용자';
+  for(const row of d.personal.filter(row=>row.studentId===sid)){
+   row.studentId=archiveId;
+   row.state={version:1,profile:{nickname:anonymous,color:DEFAULT_COAT},posts:[],guestbook:[],active:null,
+    sessions:row.state.sessions.map(session=>({...session,studentId:undefined}))};
+  }
+  for(const entries of [d.posts,d.guestbook]){
+   for(const entry of entries.filter(entry=>entry.ownerId===sid)){
+    entry.ownerId=archiveId;
+    entry.author=anonymous;
+    entry.revision++;
+    if('koriId' in entry)delete entry.koriId;
+   }
+  }
+  for(const comment of d.comments.filter(comment=>comment.authorId===sid)){
+   comment.authorId=archiveId;
+   comment.author=anonymous;
+  }
+  const cohorts=d.settings.cohorts.filter(c=>c.participantIds.includes(sid));
+  for(const c of cohorts)c.participantIds=c.participantIds.filter(id=>id!==sid);
+  if(cohorts.length)d.settings.revision=(d.settings.revision??0)+1;
+  d.allowedStudents=d.allowedStudents.filter(id=>id!==sid);
+  d.invites=d.invites.filter(invite=>invite.studentId!==sid);
+  d.requests=d.requests.filter(request=>request.studentId!==sid);
+  d.failures=d.failures.filter(entry=>entry.key!==crypto.hash(sid));
+  for(const token of d.tokens.filter(token=>token.studentId===sid))host.cachePut('bookmate-presence-auth:'+token.hash,'null',1);
+  d.tokens=d.tokens.filter(token=>token.studentId!==sid);
+  d.members=d.members.filter(member=>member!==account);
+  removePresence(sid);
+  rotatePresenceEpoch();
+  return {deleted:true};
+ }
  case 'operator.setMemberDeleted':{
   operator(m);
   const sid=student(p.studentId);
@@ -112,12 +151,10 @@ export function createBookmateBackend(host:BackendHost){
    account.deletedAt??=host.now();
    d.tokens=d.tokens.filter(token=>token.studentId!==sid);
    d.invites=d.invites.filter(invite=>invite.studentId!==sid);
-   const key='bookmate-presence-v1';
-   const peers=JSON.parse(host.cacheGet(key)||'[]');
-   host.cachePut(key,JSON.stringify(peers.filter((row:{accountId:string})=>row.accountId!==sid)),45);
+   removePresence(sid);
   }else delete account.deletedAt;
   rotatePresenceEpoch();
-  return {...member(account),deletedAt:account.deletedAt};
+  return {...member(account),publicId:account.publicId,deletedAt:account.deletedAt};
  }
  case 'operator.allowStudents':{
   operator(m);
@@ -183,6 +220,12 @@ export function createBookmateBackend(host:BackendHost){
   const peers=live.map(row=>row.peer);live.push({accountId:m.studentId,expiresAt:host.now()+45000,peer});host.cachePut('bookmate-presence-v1',JSON.stringify(live.slice(-80)),45);return peers;
  }
  function presenceEpoch(){let epoch=host.cacheGet('bookmate-presence-epoch');if(!epoch){epoch=random();host.cachePut('bookmate-presence-epoch',epoch,21600)}return epoch}
+ function removePresence(studentId:string){
+  const key='bookmate-presence-v1';
+  let peers:Array<{accountId:string}>=[];
+  try{const cached=JSON.parse(host.cacheGet(key)||'[]');if(Array.isArray(cached))peers=cached}catch{}
+  host.cachePut(key,JSON.stringify(peers.filter(row=>row&&row.accountId!==studentId)),45);
+ }
  function rotatePresenceEpoch(){host.cachePut('bookmate-presence-epoch',random(),21600)}
  function presenceRequest(r:Request){
   const p=object(r.payload??{});if(typeof r.token!=='string'||r.token.length<32||r.token.length>200)fail('AUTH_EXPIRED','다시 로그인해 주세요.');
@@ -203,7 +246,7 @@ export function createBookmateBackend(host:BackendHost){
  return{bookmate,setup_,resetPassword_};
 }
 const READ_ACTIONS=new Set(['operator.members','presence.sync','auth.current','member.list','library.load','library.shared','marathon.list','operator.load','comments.list','photo.get','report.collect']);
-const ACTIONS=new Set(['operator.setMemberDeleted','operator.members','operator.allowStudents','operator.removeAllowed','operator.issueReset','presence.sync','invite.issue','auth.enter','auth.current','auth.leave','auth.password','member.update','member.list','library.load','library.shared','marathon.list','library.save','operator.load','operator.save','cohort.join','comments.list','comments.add','comments.remove','comments.removeForPost','photo.get','report.collect']);
+const ACTIONS=new Set(['operator.deleteMember','operator.setMemberDeleted','operator.members','operator.allowStudents','operator.removeAllowed','operator.issueReset','presence.sync','invite.issue','auth.enter','auth.current','auth.leave','auth.password','member.update','member.list','library.load','library.shared','marathon.list','library.save','operator.load','operator.save','cohort.join','comments.list','comments.add','comments.remove','comments.removeForPost','photo.get','report.collect']);
 export function photoMime(bytes:Uint8Array):string|undefined{if(bytes.length>=8&&[137,80,78,71,13,10,26,10].every((v,i)=>bytes[i]===v))return'image/png';if(bytes.length>=3&&bytes[0]===255&&bytes[1]===216&&bytes[2]===255)return'image/jpeg';if(bytes.length>=12&&String.fromCharCode(...bytes.slice(0,4))==='RIFF'&&String.fromCharCode(...bytes.slice(8,12))==='WEBP')return'image/webp';return undefined}
 export function createMemoryHost(options:{crypto?:CryptoProvider;now?:()=>number;reservedAdminId?:string;owner?:boolean;randomBytes?:(n:number)=>Uint8Array}={}){let db:Database|null=null,counter=0;const files=new Map<string,{bytes:Uint8Array;mime:string;cohortId:string}>();const cache=new Map<string,{value:string;expiresAt:number}>();let locked=false;const host:BackendHost&{files:typeof files;inspect:()=>Database|null}={crypto:options.crypto,reservedAdminId:options.reservedAdminId,now:options.now??(()=>Date.now()),randomBytes:options.randomBytes??(n=>globalThis.crypto.getRandomValues(new Uint8Array(n))),assertOwner:()=>{if(options.owner===false)fail('FORBIDDEN')},withLock:fn=>{if(locked)fail('LOCKED');locked=true;try{return fn()}finally{locked=false}},read:()=>db?clone(db):null,write:v=>{db=clone(v)},cacheGet:key=>{const entry=cache.get(key);return entry&&entry.expiresAt>host.now()?entry.value:null},cachePut:(key,value,ttlSeconds)=>{cache.set(key,{value,expiresAt:host.now()+ttlSeconds*1000})},decodeBase64:s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0)),encodeBase64:b=>{let raw='';for(let i=0;i<b.length;i+=8192)raw+=String.fromCharCode(...b.slice(i,i+8192));return btoa(raw)},createPhoto:(bytes,mime,cohortId)=>{const key=`photo-${++counter}`;files.set(key,{bytes:bytes.slice(),mime,cohortId});return key},readPhoto:key=>{const f=files.get(key);if(!f)fail('NOT_FOUND');return{bytes:f.bytes.slice(),mime:f.mime}},deletePhoto:key=>{files.delete(key)},files,inspect:()=>db?clone(db):null};return host}
 

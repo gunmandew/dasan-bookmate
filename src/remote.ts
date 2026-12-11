@@ -52,6 +52,15 @@ export function restoreRemoteLibrary():Promise<EntrySnapshot|null>{
 }
 export const remoteAuth={async enter(input:AuthInput){if(!input.password)throw new Error('비밀번호를 입력해 주세요.');return acceptAuth(await remoteRpc<AuthReply>('auth.enter',input,true))},async current(){token=token||storedToken();if(!token)return null;try{member=await remoteRpc<RemoteMember>('auth.current');return member}catch(error){if(error instanceof RemoteError&&['AUTH_EXPIRED','UNAUTHORIZED'].includes(error.code))return null;throw error}},async leave(){return serialized(async()=>{if(requiresReload)throw new RemoteError('UNSAVED','저장되지 않은 변경 사항을 확인한 뒤 로그아웃해 주세요.');if(token||storedToken())await remoteRpc('auth.leave');clearSession()})},async update(nickname:string){return serialized(async()=>{member=await remoteRpc<RemoteMember>('member.update',{nickname});return member})},async password(oldPassword:string,newPassword:string){return serialized(async()=>{if(requiresReload)throw new RemoteError('UNSAVED','저장되지 않은 변경 사항을 먼저 확인해 주세요.');const reply=await remoteRpc<AuthReply>('auth.password',{oldPassword,newPassword});const previous=baseline;const previousRevision=revision;acceptAuth(reply);baseline=previous;revision=previousRevision;return reply.member})}};
 function serialized<T>(operation:()=>Promise<T>):Promise<T>{const result=queue.then(operation,operation);queue=result.catch(()=>{});return result}
+export function refreshRemoteShared(){
+ return serialized(async()=>{
+  if(requiresReload)throw new RemoteError('UNSAVED','저장 상태를 먼저 확인해 주세요.');
+  const shared=await remoteRpc<Pick<State,'posts'|'guestbook'>&{settings:OperatorState}>('library.shared');
+  if(baseline)baseline={...baseline,posts:shared.posts,guestbook:shared.guestbook};
+  settings=shared.settings;
+  return shared;
+ });
+}
 type Row={id:string;revision?:number};
 const fingerprint=(row:Row)=>{const value={...row};delete value.revision;return JSON.stringify(value)};
 function changes<T extends Row>(before:T[],after:T[],kind:string){const old=new Map(before.map(row=>[row.id,row]));const next=new Map(after.map(row=>[row.id,row]));return{put:after.filter(row=>!old.has(row.id)||fingerprint(row)!==fingerprint(old.get(row.id)!)).map(row=>({...row,revision:Math.max(old.get(row.id)?.revision||0,writtenVersions.get(kind+row.id)||0)})),remove:before.filter(row=>!next.has(row.id)).map(row=>({id:row.id,revision:Math.max(row.revision||0,writtenVersions.get(kind+row.id)||0)}))}}

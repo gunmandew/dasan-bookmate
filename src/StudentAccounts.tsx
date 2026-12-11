@@ -2,7 +2,7 @@ import {useEffect,useState} from 'react';
 import {remoteRpc} from './remote';
 import type {Member} from './repositories';
 
-type StudentAccount = Member & {deletedAt?: number};
+type StudentAccount = Member & {publicId:string;deletedAt?: number};
 type Directory = {members: StudentAccount[]};
 
 export function StudentAccounts() {
@@ -39,6 +39,14 @@ export function StudentAccounts() {
     setStatus(deleted?'이용자를 삭제했어요.':'이용자를 복구했어요.');
   }
 
+  async function deleteAccount(account:StudentAccount){
+    await remoteRpc('operator.deleteMember',{studentId:account.studentId,publicId:account.publicId});
+    setDirectory(current=>current&&({members:current.members.filter(member=>member.publicId!==account.publicId)}));
+    if(issued?.studentId===account.studentId)setIssued(null);
+    setPendingDelete(null);
+    setStatus('계정을 삭제했어요. 남긴 기록은 익명으로 보존했어요.');
+  }
+
   return <section aria-label="이용자 관리">
     <label>학번 찾기<input value={search} onChange={event=>setSearch(event.target.value)} inputMode="numeric"/></label>
     <button className="outline" disabled={busy} onClick={()=>void request(load)}>목록 새로고침</button>
@@ -47,9 +55,9 @@ export function StudentAccounts() {
       <button type="button" aria-pressed={showDeleted} className={showDeleted?'active':''} onClick={()=>setShowDeleted(true)}>삭제된 이용자 {deleted}명</button>
     </div>}
     {pendingDelete&&<div className="inline-note" role="group" aria-label="이용자 삭제 확인">
-      <p>{pendingDelete.name} ({pendingDelete.studentId}) 계정을 삭제할까요? 로그인과 현재 세션이 차단됩니다. 기록은 보존되고 계정은 복구할 수 있어요.</p>
+      <p>{pendingDelete.name} ({pendingDelete.studentId}) 계정을 삭제할까요? 학번과 비밀번호 정보가 삭제되고 로그인 세션이 종료됩니다. 남긴 기록은 익명 이용자로 보존됩니다. 계정은 복구할 수 없어요.</p>
       <button type="button" className="outline" disabled={busy} onClick={()=>setPendingDelete(null)}>취소</button>
-      <button type="button" className="primary" disabled={busy} onClick={()=>void request(()=>setDeleted(pendingDelete.studentId,true))}>이용자 삭제</button>
+      <button type="button" className="primary" disabled={busy} onClick={()=>void request(()=>deleteAccount(pendingDelete))}>이용자 삭제</button>
     </div>}
     {directory&&!visible.length&&<p className="empty-state">표시할 이용자가 없어요.</p>}
     {directory&&<div className="operator-table-scroll"><table className="operator-table">
@@ -58,7 +66,7 @@ export function StudentAccounts() {
         const {studentId}=member;
         return <tr key={studentId}>
           <th>{studentId}</th><td>{member.name}{member.nickname&&<small>{member.nickname}</small>}</td>
-          <td>{showDeleted?<button type="button" className="outline" disabled={busy} onClick={()=>void request(()=>setDeleted(studentId,false))}>복구</button>:<>
+          <td>{showDeleted?<><button type="button" className="outline" disabled={busy} onClick={()=>void request(()=>setDeleted(studentId,false))}>복구</button><button type="button" className="text-button" disabled={busy} onClick={()=>setPendingDelete(member)}>영구 삭제</button></>:<>
           <button type="button" className="outline" disabled={busy} onClick={()=>{
             setIssued(null);
             void request(async()=>{
