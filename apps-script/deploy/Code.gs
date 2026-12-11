@@ -1359,22 +1359,33 @@ var BookmateGas = (() => {
     return [["meta", "0/1", 0, JSON.stringify({ version: 1, counts })], ...rows];
   }
   function decodeDatabaseRows(rows) {
-    const metadata = rows.find((r) => r[0] === "meta");
+    const metadata = rows.find((row) => row[0] === "meta");
     if (!metadata || typeof metadata[3] !== "string") throw Error("Missing database manifest");
     const manifest = JSON.parse(metadata[3]);
     if (manifest.version !== 1) throw Error("Unsupported database version");
+    const byRecord = /* @__PURE__ */ new Map();
+    for (const row of rows) {
+      const [table, label] = row;
+      if (typeof table !== "string" || typeof label !== "string") continue;
+      const slash = label.indexOf("/");
+      if (slash < 1) continue;
+      const key = table + ":" + label.slice(0, slash);
+      const found = byRecord.get(key);
+      if (found) found.push(row);
+      else byRecord.set(key, [row]);
+    }
     const db = { version: 1 };
     for (const table of TABLES2) {
       const count = manifest.counts[table] ?? (table === "invites" || table === "allowedStudents" ? 0 : void 0);
       if (!Number.isSafeInteger(count) || count < 0) throw Error("Invalid record count");
       const records = [];
       for (let i = 0; i < count; i++) {
-        const chunks = rows.filter((r) => r[0] === table && typeof r[1] === "string" && r[1].startsWith(`${i}/`));
+        const chunks = byRecord.get(table + ":" + i) ?? [];
         const total = Number(String(chunks[0]?.[1]).split("/")[1]);
         if (!Number.isSafeInteger(total) || total < 1 || chunks.length !== total) throw Error("Incomplete database record");
         chunks.sort((a, b) => Number(a[2]) - Number(b[2]));
-        if (chunks.some((r, j) => r[2] !== j || r[1] !== `${i}/${total}` || typeof r[3] !== "string" || r[3].length > 35e3)) throw Error("Corrupt database record");
-        records.push(JSON.parse(chunks.map((r) => r[3]).join("")));
+        if (chunks.some((row, j) => row[2] !== j || row[1] !== `${i}/${total}` || typeof row[3] !== "string" || row[3].length > 35e3)) throw Error("Corrupt database record");
+        records.push(JSON.parse(chunks.map((row) => row[3]).join("")));
       }
       db[table] = table === "settings" ? records[0] : records;
     }
@@ -1404,7 +1415,27 @@ var BookmateGas = (() => {
   function createGasHost_() {
     let spreadsheetId;
     let sheet;
+    let sheetGrid;
     let previousRows;
+    const fetchGrid = () => {
+      const result = Sheets.Spreadsheets.get(spreadsheetId, {
+        ranges: ["A:D"],
+        fields: "sheets(properties(sheetId,index,gridProperties(rowCount)),data(rowData(values(effectiveValue))))"
+      });
+      const first = result.sheets?.[0];
+      const props = first?.properties;
+      if (!props || (props.index ?? 0) !== 0 || !Number.isSafeInteger(props.sheetId) || !Number.isSafeInteger(props.gridProperties?.rowCount)) return;
+      const gridRows = first.data?.[0]?.rowData;
+      if (!Array.isArray(gridRows) || !gridRows.length) return;
+      const values = gridRows.map((row) => Array.from({ length: 4 }, (_, column) => {
+        const cell = row.values?.[column]?.effectiveValue;
+        return cell?.numberValue ?? cell?.stringValue ?? cell?.boolValue ?? "";
+      }));
+      while (values.length && values[values.length - 1].every((cell) => cell === "")) values.pop();
+      if (!values.some((row) => row[0] === "meta")) return;
+      sheetGrid = { id: props.sheetId, rowCount: props.gridProperties.rowCount };
+      return values;
+    };
     const getSheet = () => {
       spreadsheetId ?? (spreadsheetId = properties_().getProperty(KEYS.sheet));
       if (!spreadsheetId) throw Error("Server is not configured");
@@ -1434,16 +1465,23 @@ var BookmateGas = (() => {
       read: () => {
         spreadsheetId ?? (spreadsheetId = properties_().getProperty(KEYS.sheet));
         if (!spreadsheetId) return null;
-        const sheet2 = getSheet(), last = sheet2.getLastRow();
-        const rows = last ? sheet2.getRange(1, 1, last, 4).getValues() : [];
+        let rows;
+        try {
+          rows = fetchGrid();
+        } catch {
+        }
+        if (!rows) {
+          const sheet2 = getSheet(), last = sheet2.getLastRow();
+          rows = last ? sheet2.getRange(1, 1, last, 4).getValues() : [];
+        }
         previousRows = rows;
         return rows.length ? decodeDatabaseRows(rows) : null;
       },
       write: (db) => {
-        const sheet2 = getSheet(), rows = encodeDatabaseRows(db);
-        const last = Math.max(rows.length, previousRows?.length ?? sheet2.getLastRow());
-        const requests = [], sheetId = sheet2.getSheetId();
-        const maxRows = sheet2.getMaxRows();
+        const rows = encodeDatabaseRows(db);
+        const last = Math.max(rows.length, previousRows?.length ?? getSheet().getLastRow());
+        const requests = [], sheetId = sheetGrid?.id ?? getSheet().getSheetId();
+        const maxRows = sheetGrid?.rowCount ?? getSheet().getMaxRows();
         if (last > maxRows) requests.push({ updateSheetProperties: { properties: { sheetId, gridProperties: { rowCount: last } }, fields: "gridProperties.rowCount" } });
         const unchanged = (index) => {
           const row = rows[index], before = previousRows?.[index];
@@ -1464,6 +1502,7 @@ var BookmateGas = (() => {
           start = end;
         }
         if (requests.length) Sheets.Spreadsheets.batchUpdate({ requests }, spreadsheetId);
+        if (sheetGrid && last > maxRows) sheetGrid.rowCount = last;
         previousRows = rows;
       },
       cacheGet: (key) => CacheService.getScriptCache().get(key),

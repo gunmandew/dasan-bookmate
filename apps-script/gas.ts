@@ -3,7 +3,40 @@ import {createBookmateBackend,type BackendHost,type Database,passwordCrypto} fro
 declare const SpreadsheetApp:any,Sheets:any,PropertiesService:any,Session:any,LockService:any,Utilities:any,CacheService:any,DriveApp:any,HtmlService:any;
 const TABLES=['members','allowedStudents','invites','failures','personal','posts','guestbook','comments','requests','garbagePhotos','settings','tokens'] as const;
 export function encodeDatabaseRows(db:Database):[string,string,number,string][]{const rows:[string,string,number,string][]=[],counts:Record<string,number>={};for(const table of TABLES){const records=table==='settings'?[db.settings]:db[table];counts[table]=records.length;records.forEach((record,index)=>{const json=JSON.stringify(record),chunks=Math.ceil(json.length/35000);for(let i=0;i<chunks;i++)rows.push([table,`${index}/${chunks}`,i,json.slice(i*35000,(i+1)*35000)])})}return[['meta','0/1',0,JSON.stringify({version:1,counts})],...rows]}
-export function decodeDatabaseRows(rows:unknown[][]):Database{const metadata=rows.find(r=>r[0]==='meta');if(!metadata||typeof metadata[3]!=='string')throw Error('Missing database manifest');const manifest=JSON.parse(metadata[3]);if(manifest.version!==1)throw Error('Unsupported database version');const db:any={version:1};for(const table of TABLES){const count=manifest.counts[table]??((table==='invites'||table==='allowedStudents')?0:undefined);if(!Number.isSafeInteger(count)||count<0)throw Error('Invalid record count');const records:any[]=[];for(let i=0;i<count;i++){const chunks=rows.filter(r=>r[0]===table&&typeof r[1]==='string'&&(r[1] as string).startsWith(`${i}/`));const total=Number(String(chunks[0]?.[1]).split('/')[1]);if(!Number.isSafeInteger(total)||total<1||chunks.length!==total)throw Error('Incomplete database record');chunks.sort((a,b)=>Number(a[2])-Number(b[2]));if(chunks.some((r,j)=>r[2]!==j||r[1]!==`${i}/${total}`||typeof r[3]!=='string'||r[3].length>35000))throw Error('Corrupt database record');records.push(JSON.parse(chunks.map(r=>r[3]).join('')))}db[table]=table==='settings'?records[0]:records}if(!db.settings)throw Error('Missing settings');return db as Database}
+export function decodeDatabaseRows(rows:unknown[][]):Database{
+ const metadata=rows.find(row=>row[0]==='meta');
+ if(!metadata||typeof metadata[3]!=='string')throw Error('Missing database manifest');
+ const manifest=JSON.parse(metadata[3]);
+ if(manifest.version!==1)throw Error('Unsupported database version');
+ const byRecord=new Map<string,unknown[][]>();
+ for(const row of rows){
+  const [table,label]=row;
+  if(typeof table!=='string'||typeof label!=='string')continue;
+  const slash=label.indexOf('/');
+  if(slash<1)continue;
+  const key=table+':'+label.slice(0,slash);
+  const found=byRecord.get(key);
+  if(found)found.push(row);
+  else byRecord.set(key,[row]);
+ }
+ const db:any={version:1};
+ for(const table of TABLES){
+  const count=manifest.counts[table]??((table==='invites'||table==='allowedStudents')?0:undefined);
+  if(!Number.isSafeInteger(count)||count<0)throw Error('Invalid record count');
+  const records:unknown[]=[];
+  for(let i=0;i<count;i++){
+   const chunks=byRecord.get(table+':'+i)??[];
+   const total=Number(String(chunks[0]?.[1]).split('/')[1]);
+   if(!Number.isSafeInteger(total)||total<1||chunks.length!==total)throw Error('Incomplete database record');
+   chunks.sort((a,b)=>Number(a[2])-Number(b[2]));
+   if(chunks.some((row,j)=>row[2]!==j||row[1]!==`${i}/${total}`||typeof row[3]!=='string'||row[3].length>35000))throw Error('Corrupt database record');
+   records.push(JSON.parse(chunks.map(row=>row[3]).join('')));
+  }
+  db[table]=table==='settings'?records[0]:records;
+ }
+ if(!db.settings)throw Error('Missing settings');
+ return db as Database;
+}
 const KEYS={sheet:'BOOKMATE_DATABASE_ID',folder:'BOOKMATE_PHOTO_ROOT_ID',owner:'BOOKMATE_OWNER_EMAIL',password:'BOOKMATE_INITIAL_PASSWORD',name:'BOOKMATE_OPERATOR_NAME',nickname:'BOOKMATE_OPERATOR_NICKNAME',resetStudent:'BOOKMATE_RESET_STUDENT_ID',resetPassword:'BOOKMATE_RESET_PASSWORD'};
 function properties_(){return PropertiesService.getScriptProperties()}
 function owner_(){const active=Session.getActiveUser().getEmail(),effective=Session.getEffectiveUser().getEmail(),configured=properties_().getProperty(KEYS.owner);if(!active||!effective||active!==effective||(configured&&active!==configured))throw Error('Only the script owner may run this helper');return effective}
@@ -12,7 +45,28 @@ function photoFolder_(cohortId:string){const rootId=properties_().getProperty(KE
 export function createGasHost_():BackendHost{
  let spreadsheetId:string|undefined;
  let sheet:any;
+ let sheetGrid:{id:number;rowCount:number}|undefined;
  let previousRows:unknown[][]|undefined;
+ const fetchGrid=()=>{
+  const result=Sheets.Spreadsheets.get(spreadsheetId,{
+   ranges:['A:D'],
+   fields:'sheets(properties(sheetId,index,gridProperties(rowCount)),data(rowData(values(effectiveValue))))',
+  });
+  const first=result.sheets?.[0];
+  const props=first?.properties;
+  if(!props||(props.index??0)!==0||!Number.isSafeInteger(props.sheetId)||!Number.isSafeInteger(props.gridProperties?.rowCount))return;
+  const gridRows=first.data?.[0]?.rowData;
+  if(!Array.isArray(gridRows)||!gridRows.length)return;
+  const values:unknown[][]=gridRows.map((row:{values?:{effectiveValue?:{numberValue?:number;stringValue?:string;boolValue?:boolean}}[]})=>
+   Array.from({length:4},(_,column)=>{
+    const cell=row.values?.[column]?.effectiveValue;
+    return cell?.numberValue??cell?.stringValue??cell?.boolValue??'';
+   }));
+  while(values.length&&values[values.length-1].every(cell=>cell===''))values.pop();
+  if(!values.some(row=>row[0]==='meta'))return;
+  sheetGrid={id:props.sheetId,rowCount:props.gridProperties.rowCount};
+  return values;
+ };
  const getSheet=()=>{
   spreadsheetId??=properties_().getProperty(KEYS.sheet);
   if(!spreadsheetId)throw Error('Server is not configured');
@@ -26,16 +80,20 @@ export function createGasHost_():BackendHost{
  read:()=>{
   spreadsheetId??=properties_().getProperty(KEYS.sheet);
   if(!spreadsheetId)return null;
-  const sheet=getSheet(),last=sheet.getLastRow();
-  const rows:unknown[][]=last?sheet.getRange(1,1,last,4).getValues():[];
+  let rows:unknown[][]|undefined;
+  try{rows=fetchGrid()}catch{/* Keep the original read path available if the advanced API is unavailable. */}
+  if(!rows){
+   const sheet=getSheet(),last=sheet.getLastRow();
+   rows=last?sheet.getRange(1,1,last,4).getValues() as unknown[][]:[];
+  }
   previousRows=rows;
   return rows.length?decodeDatabaseRows(rows):null;
  },
  write:db=>{
-  const sheet=getSheet(),rows=encodeDatabaseRows(db);
-  const last=Math.max(rows.length,previousRows?.length??sheet.getLastRow());
-  const requests:any[]=[],sheetId=sheet.getSheetId();
-  const maxRows=sheet.getMaxRows();
+  const rows=encodeDatabaseRows(db);
+  const last=Math.max(rows.length,previousRows?.length??getSheet().getLastRow());
+  const requests:any[]=[],sheetId=sheetGrid?.id??getSheet().getSheetId();
+  const maxRows=sheetGrid?.rowCount??getSheet().getMaxRows();
   if(last>maxRows)requests.push({updateSheetProperties:{properties:{sheetId,gridProperties:{rowCount:last}},fields:'gridProperties.rowCount'}});
   const unchanged=(index:number)=>{
    const row=rows[index],before=previousRows?.[index];
@@ -53,6 +111,7 @@ export function createGasHost_():BackendHost{
    start=end;
   }
   if(requests.length)Sheets.Spreadsheets.batchUpdate({requests},spreadsheetId);
+  if(sheetGrid&&last>maxRows)sheetGrid.rowCount=last;
   previousRows=rows;
  },
  cacheGet:key=>CacheService.getScriptCache().get(key),cachePut:(key,value,ttlSeconds)=>CacheService.getScriptCache().put(key,value,ttlSeconds),
