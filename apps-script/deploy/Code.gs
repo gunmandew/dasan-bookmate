@@ -859,7 +859,7 @@ var BookmateGas = (() => {
     function authenticate(d, token) {
       if (typeof token !== "string" || token.length < 32 || token.length > 200) fail("AUTH_EXPIRED", "\uB2E4\uC2DC \uB85C\uADF8\uC778\uD574 \uC8FC\uC138\uC694.");
       const hashed = crypto2.hash(token), t = d.tokens.find((t2) => same(t2.hash, hashed) && t2.expiresAt > host.now()), m = t && d.members.find((m2) => m2.studentId === t.studentId);
-      if (!m) fail("AUTH_EXPIRED", "\uB2E4\uC2DC \uB85C\uADF8\uC778\uD574 \uC8FC\uC138\uC694.");
+      if (!m || m.deletedAt !== void 0) fail("AUTH_EXPIRED", "\uB2E4\uC2DC \uB85C\uADF8\uC778\uD574 \uC8FC\uC138\uC694.");
       return m;
     }
     function operator(m) {
@@ -985,6 +985,7 @@ var BookmateGas = (() => {
         if (f && f.blockedUntil > now) fail("THROTTLED", "\uC7A0\uC2DC \uB4A4 \uB2E4\uC2DC \uB85C\uADF8\uC778\uD574 \uC8FC\uC138\uC694.");
         let account = d.members.find((m2) => m2.studentId === sid);
         const pw = password(p.password), name = text(p.name, 60, 1);
+        if (account?.deletedAt !== void 0) fail("AUTH_INVALID", "\uC785\uC7A5\uD560 \uC218 \uC5C6\uC5B4\uC694. \uD559\uBC88\uACFC \uBE44\uBC00\uBC88\uD638\uB97C \uD655\uC778\uD558\uAC70\uB098 \uC6B4\uC601\uC790\uC5D0\uAC8C \uBB38\uC758\uD574 \uC8FC\uC138\uC694.");
         if (p.resetCode !== void 0) {
           const code = text(p.resetCode, 128, 1);
           const reset = d.invites.find((i) => i.purpose === "reset" && i.studentId === sid && i.expiresAt > now && same(i.hash, crypto2.hash(code)));
@@ -1017,7 +1018,24 @@ var BookmateGas = (() => {
       switch (r.action) {
         case "operator.members":
           operator(m);
-          return { members: d.members.filter((a) => a.role === "student").map(member), allowedStudents: d.allowedStudents };
+          return { members: d.members.filter((a) => a.role === "student").map((a) => ({ ...member(a), deletedAt: a.deletedAt })), allowedStudents: d.allowedStudents };
+        case "operator.setMemberDeleted": {
+          operator(m);
+          const sid = student(p.studentId);
+          if (typeof p.deleted !== "boolean") fail("VALIDATION");
+          const account = d.members.find((a) => a.role === "student" && a.studentId === sid);
+          if (!account) fail("NOT_FOUND", "\uAC00\uC785\uD55C \uD559\uC0DD \uD559\uBC88\uC744 \uD655\uC778\uD574 \uC8FC\uC138\uC694.");
+          if (p.deleted) {
+            account.deletedAt ?? (account.deletedAt = host.now());
+            d.tokens = d.tokens.filter((token) => token.studentId !== sid);
+            d.invites = d.invites.filter((invite) => invite.studentId !== sid);
+            const key = "bookmate-presence-v1";
+            const peers = JSON.parse(host.cacheGet(key) || "[]");
+            host.cachePut(key, JSON.stringify(peers.filter((row) => row.accountId !== sid)), 45);
+          } else delete account.deletedAt;
+          rotatePresenceEpoch();
+          return { ...member(account), deletedAt: account.deletedAt };
+        }
         case "operator.allowStudents": {
           operator(m);
           const ids = [...new Set(list(p.studentIds, 1e3).map(student))];
@@ -1038,7 +1056,7 @@ var BookmateGas = (() => {
         case "operator.issueReset": {
           operator(m);
           const sid = student(p.studentId);
-          if (!d.members.some((a) => a.role === "student" && a.studentId === sid)) fail("NOT_FOUND", "\uAC00\uC785\uD55C \uD559\uC0DD \uD559\uBC88\uC744 \uD655\uC778\uD574 \uC8FC\uC138\uC694.");
+          if (!d.members.some((a) => a.role === "student" && a.studentId === sid && a.deletedAt === void 0)) fail("NOT_FOUND", "\uAC00\uC785\uD55C \uD559\uC0DD \uD559\uBC88\uC744 \uD655\uC778\uD574 \uC8FC\uC138\uC694.");
           const code = random(16);
           const expiresAt = host.now() + 18e5;
           d.invites = d.invites.filter((i) => i.expiresAt > host.now() && (i.studentId !== sid || i.purpose !== "reset"));
@@ -1081,7 +1099,7 @@ var BookmateGas = (() => {
           return { posts: d.posts, guestbook: currentGuests(d), settings: d.settings };
         case "marathon.list": {
           const asOf = host.now(), week = seoulWeek(asOf);
-          const rows = d.members.filter((member2) => member2.role === "student").map((member2) => {
+          const rows = d.members.filter((member2) => member2.role === "student" && member2.deletedAt === void 0).map((member2) => {
             const personal = d.personal.find((row) => row.studentId === member2.studentId)?.state;
             return { id: member2.studentId === m.studentId ? "local" : member2.publicId, nickname: author(member2), koriId: personal?.profile.koriId, seconds: weeklyReadingSeconds(personal?.sessions ?? [], personal?.active ?? null, asOf, { capActiveAtCheckpoint: true }), isMe: member2.studentId === m.studentId };
           }).sort((a, b) => b.seconds - a.seconds || a.id.localeCompare(b.id));
@@ -1318,7 +1336,7 @@ var BookmateGas = (() => {
     return { bookmate: bookmate2, setup_: setup_2, resetPassword_: resetPassword_2 };
   }
   var READ_ACTIONS = /* @__PURE__ */ new Set(["operator.members", "presence.sync", "auth.current", "member.list", "library.load", "library.shared", "marathon.list", "operator.load", "comments.list", "photo.get", "report.collect"]);
-  var ACTIONS = /* @__PURE__ */ new Set(["operator.members", "operator.allowStudents", "operator.removeAllowed", "operator.issueReset", "presence.sync", "invite.issue", "auth.enter", "auth.current", "auth.leave", "auth.password", "member.update", "member.list", "library.load", "library.shared", "marathon.list", "library.save", "operator.load", "operator.save", "cohort.join", "comments.list", "comments.add", "comments.remove", "comments.removeForPost", "photo.get", "report.collect"]);
+  var ACTIONS = /* @__PURE__ */ new Set(["operator.setMemberDeleted", "operator.members", "operator.allowStudents", "operator.removeAllowed", "operator.issueReset", "presence.sync", "invite.issue", "auth.enter", "auth.current", "auth.leave", "auth.password", "member.update", "member.list", "library.load", "library.shared", "marathon.list", "library.save", "operator.load", "operator.save", "cohort.join", "comments.list", "comments.add", "comments.remove", "comments.removeForPost", "photo.get", "report.collect"]);
   function photoMime(bytes) {
     if (bytes.length >= 8 && [137, 80, 78, 71, 13, 10, 26, 10].every((v, i) => bytes[i] === v)) return "image/png";
     if (bytes.length >= 3 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return "image/jpeg";
@@ -1327,8 +1345,7 @@ var BookmateGas = (() => {
   }
 
   // apps-script/gas.ts
-  var ARRAY_TABLES = ["members", "allowedStudents", "invites", "tokens", "failures", "personal", "posts", "guestbook", "comments", "requests", "garbagePhotos"];
-  var TABLES2 = [...ARRAY_TABLES, "settings"];
+  var TABLES2 = ["members", "allowedStudents", "invites", "failures", "personal", "posts", "guestbook", "comments", "requests", "garbagePhotos", "settings", "tokens"];
   function encodeDatabaseRows(db) {
     const rows = [], counts = {};
     for (const table of TABLES2) {
@@ -1373,11 +1390,6 @@ var BookmateGas = (() => {
     if (!active || !effective || active !== effective || configured && active !== configured) throw Error("Only the script owner may run this helper");
     return effective;
   }
-  function database_() {
-    const sheetId = properties_().getProperty(KEYS.sheet);
-    if (!sheetId) throw Error("Server is not configured");
-    return SpreadsheetApp.openById(sheetId).getSheets()[0];
-  }
   function privateFile_(file) {
     file.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE);
     return file;
@@ -1390,6 +1402,14 @@ var BookmateGas = (() => {
     return folders.hasNext() ? folders.next() : root.createFolder(safe);
   }
   function createGasHost_() {
+    let spreadsheetId;
+    let sheet;
+    let previousRows;
+    const getSheet = () => {
+      spreadsheetId ?? (spreadsheetId = properties_().getProperty(KEYS.sheet));
+      if (!spreadsheetId) throw Error("Server is not configured");
+      return sheet ?? (sheet = SpreadsheetApp.openById(spreadsheetId).getSheets()[0]);
+    };
     return {
       now: () => Date.now(),
       crypto: passwordCrypto,
@@ -1412,16 +1432,39 @@ var BookmateGas = (() => {
         }
       },
       read: () => {
-        if (!properties_().getProperty(KEYS.sheet)) return null;
-        const sheet = database_();
-        if (!sheet.getLastRow()) return null;
-        return decodeDatabaseRows(sheet.getRange(1, 1, sheet.getLastRow(), 4).getValues());
+        spreadsheetId ?? (spreadsheetId = properties_().getProperty(KEYS.sheet));
+        if (!spreadsheetId) return null;
+        const sheet2 = getSheet(), last = sheet2.getLastRow();
+        const rows = last ? sheet2.getRange(1, 1, last, 4).getValues() : [];
+        previousRows = rows;
+        return rows.length ? decodeDatabaseRows(rows) : null;
       },
       write: (db) => {
-        const sheet = database_(), rows = encodeDatabaseRows(db), last = Math.max(rows.length, sheet.getLastRow()), requests = [];
-        if (last > sheet.getMaxRows()) requests.push({ updateSheetProperties: { properties: { sheetId: sheet.getSheetId(), gridProperties: { rowCount: last } }, fields: "gridProperties.rowCount" } });
-        requests.push({ updateCells: { range: { sheetId: sheet.getSheetId(), startRowIndex: 0, endRowIndex: last, startColumnIndex: 0, endColumnIndex: 4 }, rows: rows.map((r) => ({ values: r.map((v) => ({ userEnteredValue: typeof v === "number" ? { numberValue: v } : { stringValue: v } })) })), fields: "userEnteredValue" } });
-        Sheets.Spreadsheets.batchUpdate({ requests }, sheet.getParent().getId());
+        const sheet2 = getSheet(), rows = encodeDatabaseRows(db);
+        const last = Math.max(rows.length, previousRows?.length ?? sheet2.getLastRow());
+        const requests = [], sheetId = sheet2.getSheetId();
+        const maxRows = sheet2.getMaxRows();
+        if (last > maxRows) requests.push({ updateSheetProperties: { properties: { sheetId, gridProperties: { rowCount: last } }, fields: "gridProperties.rowCount" } });
+        const unchanged = (index) => {
+          const row = rows[index], before = previousRows?.[index];
+          return !!row && !!before && row.every((value, column) => value === before[column]);
+        };
+        for (let start = 0; start < last; ) {
+          if (unchanged(start)) {
+            start++;
+            continue;
+          }
+          let end = start + 1;
+          while (end < last && !unchanged(end)) end++;
+          requests.push({ updateCells: {
+            range: { sheetId, startRowIndex: start, endRowIndex: end, startColumnIndex: 0, endColumnIndex: 4 },
+            rows: rows.slice(start, end).map((row) => ({ values: row.map((value) => ({ userEnteredValue: typeof value === "number" ? { numberValue: value } : { stringValue: value } })) })),
+            fields: "userEnteredValue"
+          } });
+          start = end;
+        }
+        if (requests.length) Sheets.Spreadsheets.batchUpdate({ requests }, spreadsheetId);
+        previousRows = rows;
       },
       cacheGet: (key) => CacheService.getScriptCache().get(key),
       cachePut: (key, value, ttlSeconds) => CacheService.getScriptCache().put(key, value, ttlSeconds),

@@ -1,5 +1,27 @@
 import {it,expect} from 'vitest';
 import {createBookmateBackend,createMemoryHost,passwordCrypto} from '../apps-script/backend';
+it('allows only operators to delete and restore a student while keeping accounts and records linked',()=>{
+ const {rpc,op,enter,host}=fixture();
+ const student=enter('123','Alice');
+ const pose={x:1,z:2,yaw:0,color:'#344d81',seatId:null,reading:false,bookTitle:''};
+ expect(rpc('presence.sync',pose,student.token).ok).toBe(true);
+ expect(rpc('operator.setMemberDeleted',{studentId:'123',deleted:true},student.token).error.code).toBe('FORBIDDEN');
+ expect(rpc('operator.setMemberDeleted',{studentId:'20250105',deleted:true},op.token).error.code).toBe('NOT_FOUND');
+ const state=rpc('library.load',{},student.token).data.state;
+ state.lastBookTitle='Saved book';
+ expect(rpc('library.save',{personal:state,expectedRevision:0},student.token).ok).toBe(true);
+ expect(rpc('operator.setMemberDeleted',{studentId:'123',deleted:true},op.token).ok).toBe(true);
+ expect(rpc('auth.current',{},student.token).ok).toBe(false);
+ expect(rpc('presence.sync',pose,student.token).ok).toBe(false);
+ expect(rpc('presence.sync',pose,op.token).data).toEqual([]);
+ expect(rpc('auth.enter',{studentId:'123',name:'Alice',password:'password8'}).ok).toBe(false);
+ expect(rpc('operator.issueReset',{studentId:'123'},op.token).ok).toBe(false);
+ expect(rpc('operator.members',{},op.token).data.members[0].deletedAt).toBeDefined();
+ expect(host.inspect()?.personal[0].state.lastBookTitle).toBe('Saved book');
+ expect(rpc('operator.setMemberDeleted',{studentId:'123',deleted:false},op.token).ok).toBe(true);
+ const restored=rpc('auth.enter',{studentId:'123',name:'Alice',password:'password8'}).data;
+ expect(rpc('library.load',{},restored.token).data.state.lastBookTitle).toBe('Saved book');
+});
 it('can return a protected library snapshot with password login or session restore',()=>{
  const {rpc,op}=fixture();
  const settings=rpc('operator.load',{},op.token).data;

@@ -1,23 +1,60 @@
 import {createBookmateBackend,type BackendHost,type Database,passwordCrypto} from './backend';
 // Apps Script globals are provided by the V8 runtime, never by the browser bundle.
 declare const SpreadsheetApp:any,Sheets:any,PropertiesService:any,Session:any,LockService:any,Utilities:any,CacheService:any,DriveApp:any,HtmlService:any;
-const ARRAY_TABLES=['members','allowedStudents','invites','tokens','failures','personal','posts','guestbook','comments','requests','garbagePhotos'] as const;
-const TABLES=[...ARRAY_TABLES,'settings'] as const;
+const TABLES=['members','allowedStudents','invites','failures','personal','posts','guestbook','comments','requests','garbagePhotos','settings','tokens'] as const;
 export function encodeDatabaseRows(db:Database):[string,string,number,string][]{const rows:[string,string,number,string][]=[],counts:Record<string,number>={};for(const table of TABLES){const records=table==='settings'?[db.settings]:db[table];counts[table]=records.length;records.forEach((record,index)=>{const json=JSON.stringify(record),chunks=Math.ceil(json.length/35000);for(let i=0;i<chunks;i++)rows.push([table,`${index}/${chunks}`,i,json.slice(i*35000,(i+1)*35000)])})}return[['meta','0/1',0,JSON.stringify({version:1,counts})],...rows]}
 export function decodeDatabaseRows(rows:unknown[][]):Database{const metadata=rows.find(r=>r[0]==='meta');if(!metadata||typeof metadata[3]!=='string')throw Error('Missing database manifest');const manifest=JSON.parse(metadata[3]);if(manifest.version!==1)throw Error('Unsupported database version');const db:any={version:1};for(const table of TABLES){const count=manifest.counts[table]??((table==='invites'||table==='allowedStudents')?0:undefined);if(!Number.isSafeInteger(count)||count<0)throw Error('Invalid record count');const records:any[]=[];for(let i=0;i<count;i++){const chunks=rows.filter(r=>r[0]===table&&typeof r[1]==='string'&&(r[1] as string).startsWith(`${i}/`));const total=Number(String(chunks[0]?.[1]).split('/')[1]);if(!Number.isSafeInteger(total)||total<1||chunks.length!==total)throw Error('Incomplete database record');chunks.sort((a,b)=>Number(a[2])-Number(b[2]));if(chunks.some((r,j)=>r[2]!==j||r[1]!==`${i}/${total}`||typeof r[3]!=='string'||r[3].length>35000))throw Error('Corrupt database record');records.push(JSON.parse(chunks.map(r=>r[3]).join('')))}db[table]=table==='settings'?records[0]:records}if(!db.settings)throw Error('Missing settings');return db as Database}
 const KEYS={sheet:'BOOKMATE_DATABASE_ID',folder:'BOOKMATE_PHOTO_ROOT_ID',owner:'BOOKMATE_OWNER_EMAIL',password:'BOOKMATE_INITIAL_PASSWORD',name:'BOOKMATE_OPERATOR_NAME',nickname:'BOOKMATE_OPERATOR_NICKNAME',resetStudent:'BOOKMATE_RESET_STUDENT_ID',resetPassword:'BOOKMATE_RESET_PASSWORD'};
 function properties_(){return PropertiesService.getScriptProperties()}
 function owner_(){const active=Session.getActiveUser().getEmail(),effective=Session.getEffectiveUser().getEmail(),configured=properties_().getProperty(KEYS.owner);if(!active||!effective||active!==effective||(configured&&active!==configured))throw Error('Only the script owner may run this helper');return effective}
-function database_(){const sheetId=properties_().getProperty(KEYS.sheet);if(!sheetId)throw Error('Server is not configured');return SpreadsheetApp.openById(sheetId).getSheets()[0]}
 function privateFile_(file:any){file.setSharing(DriveApp.Access.PRIVATE,DriveApp.Permission.NONE);return file}
 function photoFolder_(cohortId:string){const rootId=properties_().getProperty(KEYS.folder);if(!rootId)throw Error('Private photo storage is not configured');const root=DriveApp.getFolderById(rootId),safe=cohortId.replace(/[^a-zA-Z0-9_-]/g,'_');const folders=root.getFoldersByName(safe);return folders.hasNext()?folders.next():root.createFolder(safe)}
-export function createGasHost_():BackendHost{return{
+export function createGasHost_():BackendHost{
+ let spreadsheetId:string|undefined;
+ let sheet:any;
+ let previousRows:unknown[][]|undefined;
+ const getSheet=()=>{
+  spreadsheetId??=properties_().getProperty(KEYS.sheet);
+  if(!spreadsheetId)throw Error('Server is not configured');
+  return sheet??=SpreadsheetApp.openById(spreadsheetId).getSheets()[0];
+ };
+ return{
  now:()=>Date.now(),crypto:passwordCrypto,
  randomBytes:n=>{const values:number[]=[];while(values.length<n){const uuid=Utilities.getUuid().replace(/-/g,'');for(let i=0;i<uuid.length&&values.length<n;i+=2)values.push(parseInt(uuid.slice(i,i+2),16))}return new Uint8Array(values)},
  assertOwner:owner_,
  withLock:fn=>{const lock=LockService.getScriptLock();if(!lock.tryLock(30000))throw Error('Server busy');try{return fn()}finally{lock.releaseLock()}},
- read:()=>{if(!properties_().getProperty(KEYS.sheet))return null;const sheet=database_();if(!sheet.getLastRow())return null;return decodeDatabaseRows(sheet.getRange(1,1,sheet.getLastRow(),4).getValues())},
- write:db=>{const sheet=database_(),rows=encodeDatabaseRows(db),last=Math.max(rows.length,sheet.getLastRow()),requests:any[]=[];if(last>sheet.getMaxRows())requests.push({updateSheetProperties:{properties:{sheetId:sheet.getSheetId(),gridProperties:{rowCount:last}},fields:'gridProperties.rowCount'}});requests.push({updateCells:{range:{sheetId:sheet.getSheetId(),startRowIndex:0,endRowIndex:last,startColumnIndex:0,endColumnIndex:4},rows:rows.map(r=>({values:r.map(v=>({userEnteredValue:typeof v==='number'?{numberValue:v}:{stringValue:v}}))})),fields:'userEnteredValue'}});Sheets.Spreadsheets.batchUpdate({requests},sheet.getParent().getId())},
+ read:()=>{
+  spreadsheetId??=properties_().getProperty(KEYS.sheet);
+  if(!spreadsheetId)return null;
+  const sheet=getSheet(),last=sheet.getLastRow();
+  const rows:unknown[][]=last?sheet.getRange(1,1,last,4).getValues():[];
+  previousRows=rows;
+  return rows.length?decodeDatabaseRows(rows):null;
+ },
+ write:db=>{
+  const sheet=getSheet(),rows=encodeDatabaseRows(db);
+  const last=Math.max(rows.length,previousRows?.length??sheet.getLastRow());
+  const requests:any[]=[],sheetId=sheet.getSheetId();
+  const maxRows=sheet.getMaxRows();
+  if(last>maxRows)requests.push({updateSheetProperties:{properties:{sheetId,gridProperties:{rowCount:last}},fields:'gridProperties.rowCount'}});
+  const unchanged=(index:number)=>{
+   const row=rows[index],before=previousRows?.[index];
+   return !!row&&!!before&&row.every((value,column)=>value===before[column]);
+  };
+  for(let start=0;start<last;){
+   if(unchanged(start)){start++;continue;}
+   let end=start+1;
+   while(end<last&&!unchanged(end))end++;
+   requests.push({updateCells:{
+    range:{sheetId,startRowIndex:start,endRowIndex:end,startColumnIndex:0,endColumnIndex:4},
+    rows:rows.slice(start,end).map(row=>({values:row.map(value=>({userEnteredValue:typeof value==='number'?{numberValue:value}:{stringValue:value}}))})),
+    fields:'userEnteredValue',
+   }});
+   start=end;
+  }
+  if(requests.length)Sheets.Spreadsheets.batchUpdate({requests},spreadsheetId);
+  previousRows=rows;
+ },
  cacheGet:key=>CacheService.getScriptCache().get(key),cachePut:(key,value,ttlSeconds)=>CacheService.getScriptCache().put(key,value,ttlSeconds),
  decodeBase64:s=>new Uint8Array(Utilities.base64Decode(s).map((n:number)=>(n+256)%256)),
  encodeBase64:b=>Utilities.base64Encode(Array.from(b,n=>n>127?n-256:n)),

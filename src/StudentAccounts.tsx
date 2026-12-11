@@ -2,7 +2,8 @@ import {useEffect,useState} from 'react';
 import {remoteRpc} from './remote';
 import type {Member} from './repositories';
 
-type Directory = {members: Member[]};
+type StudentAccount = Member & {deletedAt?: number};
+type Directory = {members: StudentAccount[]};
 
 export function StudentAccounts() {
   const [directory,setDirectory] = useState<Directory|null>(null);
@@ -11,6 +12,8 @@ export function StudentAccounts() {
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState('');
   const [status,setStatus] = useState('');
+  const [showDeleted,setShowDeleted] = useState(false);
+  const [pendingDelete,setPendingDelete] = useState<StudentAccount|null>(null);
 
   async function request(work:()=>Promise<void>) {
     setBusy(true);
@@ -22,26 +25,48 @@ export function StudentAccounts() {
   }
   const load = async () => setDirectory(await remoteRpc<Directory>('operator.members'));
   useEffect(()=>{void request(load);},[]);
-  const members = new Map(directory?.members.map(member=>[member.studentId,member]));
-  const ids = [...members.keys()]
-    .filter(id=>id.includes(search.trim())).sort();
+  const members = directory?.members??[];
+  const deleted = members.filter(member=>member.deletedAt!==undefined).length;
+  const visible = members
+    .filter(member=>(member.deletedAt!==undefined)===showDeleted&&member.studentId.includes(search.trim()))
+    .sort((a,b)=>a.studentId.localeCompare(b.studentId));
+
+  async function setDeleted(studentId:string,deleted:boolean){
+    const account=await remoteRpc<StudentAccount>('operator.setMemberDeleted',{studentId,deleted});
+    setDirectory(current=>current&&({members:current.members.map(member=>member.studentId===studentId?account:member)}));
+    if(issued?.studentId===studentId)setIssued(null);
+    setPendingDelete(null);
+    setStatus(deleted?'이용자를 삭제했어요.':'이용자를 복구했어요.');
+  }
 
   return <section aria-label="이용자 관리">
     <label>학번 찾기<input value={search} onChange={event=>setSearch(event.target.value)} inputMode="numeric"/></label>
     <button className="outline" disabled={busy} onClick={()=>void request(load)}>목록 새로고침</button>
+    {directory&&<div className="board-tabs" aria-label="이용자 상태">
+      <button type="button" aria-pressed={!showDeleted} className={!showDeleted?'active':''} onClick={()=>setShowDeleted(false)}>등록 이용자 {members.length-deleted}명</button>
+      <button type="button" aria-pressed={showDeleted} className={showDeleted?'active':''} onClick={()=>setShowDeleted(true)}>삭제된 이용자 {deleted}명</button>
+    </div>}
+    {pendingDelete&&<div className="inline-note" role="group" aria-label="이용자 삭제 확인">
+      <p>{pendingDelete.name} ({pendingDelete.studentId}) 계정을 삭제할까요? 로그인과 현재 세션이 차단됩니다. 기록은 보존되고 계정은 복구할 수 있어요.</p>
+      <button type="button" className="outline" disabled={busy} onClick={()=>setPendingDelete(null)}>취소</button>
+      <button type="button" className="primary" disabled={busy} onClick={()=>void request(()=>setDeleted(pendingDelete.studentId,true))}>이용자 삭제</button>
+    </div>}
+    {directory&&!visible.length&&<p className="empty-state">표시할 이용자가 없어요.</p>}
     {directory&&<div className="operator-table-scroll"><table className="operator-table">
       <thead><tr><th>학번</th><th>이용자</th><th>관리</th></tr></thead>
-      <tbody>{ids.map(studentId=>{
-        const member=members.get(studentId)!;
+      <tbody>{visible.map(member=>{
+        const {studentId}=member;
         return <tr key={studentId}>
           <th>{studentId}</th><td>{member.name}{member.nickname&&<small>{member.nickname}</small>}</td>
-          <td><button className="outline" disabled={busy} onClick={()=>{
+          <td>{showDeleted?<button type="button" className="outline" disabled={busy} onClick={()=>void request(()=>setDeleted(studentId,false))}>복구</button>:<>
+          <button type="button" className="outline" disabled={busy} onClick={()=>{
             setIssued(null);
             void request(async()=>{
               const result=await remoteRpc<{code:string}>('operator.issueReset',{studentId});
               setIssued({studentId,code:result.code});
             });
-          }}>재설정 코드 발급</button></td>
+          }}>재설정 코드 발급</button>
+          <button type="button" className="text-button" disabled={busy} onClick={()=>setPendingDelete(member)}>삭제</button></>}</td>
         </tr>;
       })}</tbody>
     </table></div>}
