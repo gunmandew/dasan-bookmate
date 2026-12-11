@@ -23,7 +23,7 @@ export class PeerAvatars{
   const label=document.createElement('div');label.className='world-book-label peer-label';label.setAttribute('role','note');label.dataset.peerId=peer.id;label.hidden=true;
   const name=document.createElement('strong'),title=document.createElement('span');name.style.display=title.style.display='block';title.style.overflow='hidden';title.style.textOverflow='ellipsis';title.style.maxWidth='250px';label.append(name,title);this.host.append(label);this.scene.add(root);
   const avatar:Avatar={root,body:root.getObjectByName('peer-body') as T.Group,book:root.getObjectByName('peer-book') as T.Group,legs:[0,1].map(i=>root.getObjectByName(`peer-leg-${i}`) as T.Mesh),arms:[0,1].map(i=>root.getObjectByName(`peer-arm-${i}`) as T.Group),coat,label,name,title,peer,stride:0,sampleAt:performance.now(),duration:0,elapsed:0,fromX:peer.x,fromZ:peer.z};
-  const seat=ALL_SEATS.find(seat=>seat.id===peer.seatId);root.position.set(seat?.x??peer.x,seat&&seat.kind!=='beanbag'?.24:0,seat?.z??peer.z);this.avatars.set(peer.id,avatar);return avatar;
+  const seat=ALL_SEATS.find(seat=>seat.id===peer.seatId);root.position.set(seat?.x??peer.x,seat&&seat.kind!=='beanbag'?.24:0,seat?.z??peer.z);root.rotation.y=seat?.rotation??peer.yaw;this.avatars.set(peer.id,avatar);return avatar;
  }
  update(peers:Peer[]){
   const ids=new Set(peers.map(peer=>peer.id));for(const [id,avatar]of this.avatars)if(!ids.has(id)){this.remove(avatar);this.avatars.delete(id)}
@@ -42,7 +42,7 @@ export class PeerAvatars{
  }
  render(camera:T.Camera,dt:number,reduced:boolean){
   const frameSeconds=Math.max(0,Math.min(dt,.1));
-  const smoothing=reduced?1:1-Math.exp(-frameSeconds*3.5);
+  const smoothing=reduced?1:1-Math.exp(-frameSeconds*9);
   const labels:{x:number;y:number}[]=[];
   for(const avatar of this.avatars.values()){
    const peer=avatar.peer;
@@ -50,16 +50,28 @@ export class PeerAvatars{
     avatar.elapsed+=frameSeconds;
     const progress=avatar.duration===0?1:Math.min(avatar.elapsed/avatar.duration,1);
     const x=T.MathUtils.lerp(avatar.fromX,peer.x,progress),z=T.MathUtils.lerp(avatar.fromZ,peer.z,progress);
-    const distance=Math.hypot(x-avatar.root.position.x,z-avatar.root.position.z);
+    const dx=x-avatar.root.position.x,dz=z-avatar.root.position.z;
+    const distance=Math.hypot(dx,dz);
     avatar.root.position.x=x;
     avatar.root.position.z=z;
     avatar.root.position.y=0;
-    const delta=Math.atan2(Math.sin(peer.yaw-avatar.root.rotation.y),Math.cos(peer.yaw-avatar.root.rotation.y));
+    const targetYaw=distance>.0001?Math.atan2(dx,dz):peer.yaw;
+    const offset=targetYaw-avatar.root.rotation.y;
+    const delta=Math.atan2(Math.sin(offset),Math.cos(offset));
     avatar.root.rotation.y+=delta*smoothing;
-    const strideWeight=reduced?0:Math.min(1,distance/Math.max(.001,frameSeconds));
-    avatar.stride=(avatar.stride+distance*5)% (2*Math.PI);
-    avatar.body.position.y=Math.abs(Math.sin(avatar.stride))*.05*strideWeight;
-    avatar.legs.forEach((leg,i)=>{leg.rotation.x=Math.sin(avatar.stride+i*Math.PI)*.48*strideWeight});
+    const walking=!reduced&&distance>.0001;
+    if(walking){
+     const speed=distance/Math.max(.001,frameSeconds);
+     avatar.stride=(avatar.stride+frameSeconds*T.MathUtils.clamp(speed*6,8,14))%(2*Math.PI);
+    }
+    const step=walking?Math.sin(avatar.stride):0;
+    avatar.body.position.y=step*.035;
+    avatar.legs.forEach((leg,i)=>{
+     const swing=step*(i===0?1:-1);
+     leg.rotation.x=swing*.48;
+     leg.position.z=.015+swing*.085;
+    });
+    avatar.arms.forEach((arm,i)=>{arm.rotation.x=peer.reading?-1.05:step*(i===0?-.32:.32)});
    }
    avatar.body.updateWorldMatrix(true,false);this.anchor.set(0,2.42,0);avatar.body.localToWorld(this.anchor);this.anchor.project(camera);const visible=this.anchor.z>-1&&this.anchor.z<1&&Math.abs(this.anchor.x)<1&&Math.abs(this.anchor.y)<1;avatar.label.hidden=!visible;if(visible){const x=(this.anchor.x+1)*this.host.clientWidth/2;let y=(-this.anchor.y+1)*this.host.clientHeight/2;for(let tries=0;tries<labels.length&&labels.some(label=>Math.abs(label.x-x)<180&&Math.abs(label.y-y)<55);tries++)y-=58;labels.push({x,y});avatar.label.style.left=x+'px';avatar.label.style.top=y+'px'}
   }

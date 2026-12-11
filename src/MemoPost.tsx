@@ -12,6 +12,6 @@ export function MemoPost({post,color,studentId,operator,readOnly,onEdit,onDelete
   <header><span className="memo-note-author"><KoriAvatar id={post.koriId} label={`${post.author}의 코리`}/><strong>{post.author}</strong></span><time>{dateTime(post.createdAt)}</time>
    {(operator||(!readOnly&&post.owner==='local'&&post.ownerId===studentId))&&<div className="memo-note-actions"><button aria-label="메모 수정" disabled={deleting} onClick={onEdit}><Pencil size={13}/>수정</button><button aria-label="메모 삭제" disabled={deleting} onClick={()=>void remove()}><Trash2 size={13}/>삭제</button></div>}
   </header><p>{post.body}</p>
-  {post.quote&&<details className="memo-quote"><summary>책 속 문장</summary><blockquote>{post.quote}</blockquote></details>}
+  {post.quote&&<details className="memo-quote" open><summary>책 속 문장</summary><blockquote>{post.quote}</blockquote></details>}
  </article>;
 }
