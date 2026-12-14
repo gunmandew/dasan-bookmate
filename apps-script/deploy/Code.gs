@@ -1164,6 +1164,7 @@ var BookmateGas = (() => {
           return p.includeLibrary === true ? { member: member(m), library: { ...stateFor(d, m), settings: d.settings } } : member(m);
         case "auth.leave":
           d.tokens = d.tokens.filter((t) => !same(t.hash, crypto2.hash(r.token)));
+          removePresence(m.studentId);
           return null;
         case "auth.password":
           if (!same(m.passwordHash, crypto2.password(password(p.oldPassword), m.salt))) fail("AUTH_INVALID");
@@ -1307,8 +1308,8 @@ var BookmateGas = (() => {
       }
       const live = cached.filter((row) => row && typeof row.accountId === "string" && row.expiresAt > host.now() && row.accountId !== m.studentId);
       const peers = live.map((row) => visitor ? { ...row.peer, nickname: row.nickname || "\uC811\uC18D\uC790", bookTitle: "" } : row.peer);
-      live.push({ accountId: m.studentId, nickname: m.nickname, expiresAt: host.now() + 45e3, peer });
-      host.cachePut("bookmate-presence-v1", JSON.stringify(live.slice(-80)), 45);
+      live.push({ accountId: m.studentId, nickname: m.nickname, expiresAt: host.now() + 15e3, peer });
+      host.cachePut("bookmate-presence-v1", JSON.stringify(live.slice(-80)), 15);
       return peers;
     }
     function presenceEpoch() {
@@ -1573,6 +1574,10 @@ var BookmateGas = (() => {
           const r = object(request);
           if (typeof r.action !== "string" || !ACTIONS.has(r.action)) fail("UNKNOWN_ACTION");
           if (r.action === "presence.sync") return { ok: true, data: clone(presenceRequest(r)) };
+          if (r.action === "visitor.presence.leave") {
+            removePresence(visitorIdentity(object(r.payload)).studentId);
+            return { ok: true, data: null };
+          }
           if (r.action === "visitor.presence") {
             const p = object(r.payload);
             return { ok: true, data: syncPresence(visitorIdentity(p), { ...p, reading: false, bookTitle: "" }, true) };
@@ -1660,7 +1665,7 @@ var BookmateGas = (() => {
     return { bookmate: bookmate2, setup_: setup_2, resetPassword_: resetPassword_2 };
   }
   var READ_ACTIONS = /* @__PURE__ */ new Set(["post.likes", "operator.visitors", "operator.members", "presence.sync", "auth.current", "member.list", "library.load", "library.shared", "marathon.list", "operator.load", "comments.list", "photo.get", "report.collect"]);
-  var ACTIONS = /* @__PURE__ */ new Set(["library.session.patch", "visitor.session.patch", "visitor.photo", "post.likes", "post.like", "visitor.likes", "visitor.like", "operator.visitors", "visitor.track", "visitor.reading", "visitor.reading.save", "visitor.post", "visitor.marathon", "visitor.library", "visitor.guestbook", "visitor.presence", "operator.deleteMember", "operator.setMemberDeleted", "operator.members", "operator.allowStudents", "operator.removeAllowed", "operator.issueReset", "presence.sync", "invite.issue", "auth.enter", "auth.current", "auth.leave", "auth.password", "member.update", "member.list", "library.load", "library.shared", "marathon.list", "library.save", "operator.load", "operator.save", "cohort.join", "comments.list", "comments.add", "comments.remove", "comments.removeForPost", "photo.get", "report.collect"]);
+  var ACTIONS = /* @__PURE__ */ new Set(["visitor.presence.leave", "library.session.patch", "visitor.session.patch", "visitor.photo", "post.likes", "post.like", "visitor.likes", "visitor.like", "operator.visitors", "visitor.track", "visitor.reading", "visitor.reading.save", "visitor.post", "visitor.marathon", "visitor.library", "visitor.guestbook", "visitor.presence", "operator.deleteMember", "operator.setMemberDeleted", "operator.members", "operator.allowStudents", "operator.removeAllowed", "operator.issueReset", "presence.sync", "invite.issue", "auth.enter", "auth.current", "auth.leave", "auth.password", "member.update", "member.list", "library.load", "library.shared", "marathon.list", "library.save", "operator.load", "operator.save", "cohort.join", "comments.list", "comments.add", "comments.remove", "comments.removeForPost", "photo.get", "report.collect"]);
   function photoMime(bytes) {
     if (bytes.length >= 8 && [137, 80, 78, 71, 13, 10, 26, 10].every((v, i) => bytes[i] === v)) return "image/png";
     if (bytes.length >= 3 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return "image/jpeg";

@@ -58,10 +58,15 @@ function loadVisitorReading():VisitorReading{
  }catch{/* No saved visitor records are available. */}
  return {sessions:[],memos:[]};
 }
+function visitorPresenceKey(){
+ const key=crypto.randomUUID();
+ try{const existing=sessionStorage.getItem('dasan-bookmate-visitor-presence');if(existing)return existing;sessionStorage.setItem('dasan-bookmate-visitor-presence',key)}catch{/* Use this visit's key. */}
+ return key;
+}
 function createVisitorEntry(){
  const reading=loadVisitorReading();
  return {
-  visitorKey:crypto.randomUUID(),
+  visitorKey:visitorPresenceKey(),
   user:{studentId:'visitor',name:'방문자',nickname:'방문자'},
   initial:{...SEED,sessions:reading.sessions,posts:reading.memos,lastBookTitle:reading.lastBookTitle,profile:{...SEED.profile,nickname:visitorNickname(),koriId:randomKoriId()}},
   settings:loadOperatorState(),

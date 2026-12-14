@@ -19,6 +19,7 @@ export function syncRoomPresence(readPose: () => PresencePose, show: (peers: Pee
   let delay = REFRESH_MS;
   let timer: ReturnType<typeof setTimeout>;
   let expiry: ReturnType<typeof setTimeout>;
+  const leave=()=>{if(visitorKey)void remoteRpc('visitor.presence.leave',{visitorKey},true).catch(()=>{})};
 
   async function refresh() {
     if (busy || stopped) return;
@@ -30,12 +31,13 @@ export function syncRoomPresence(readPose: () => PresencePose, show: (peers: Pee
       show(peers);
       delay = REFRESH_MS;
       clearTimeout(expiry);
-      expiry = setTimeout(() => show([]), 45000);
+      expiry = setTimeout(() => show([]), 15000);
     } catch {
       delay = Math.min(delay * 2, 30000);
     } finally {
       busy = false;
-      if (!stopped) timer = setTimeout(refresh, document.hidden ? Math.max(BACKGROUND_MS,delay) : delay);
+      if(stopped)leave();
+      else timer = setTimeout(refresh, document.hidden ? Math.max(BACKGROUND_MS,delay) : delay);
     }
   }
   const resume = () => { if (!document.hidden) void refresh(); };
@@ -46,6 +48,7 @@ export function syncRoomPresence(readPose: () => PresencePose, show: (peers: Pee
     clearTimeout(timer);
     clearTimeout(expiry);
     document.removeEventListener('visibilitychange', resume);
+    if(!busy)leave();
     show([]);
   };
 }

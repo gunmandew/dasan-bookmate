@@ -1,5 +1,21 @@
 import {it,expect} from 'vitest';
 import {createBookmateBackend,createMemoryHost,passwordCrypto} from '../apps-script/backend';
+it('replaces a visitor pose on reload and clears visitors that leave or stop reporting',()=>{
+ const {rpc,enter,now}=fixture();
+ const member=enter('123','Reader');
+ const visitorKey='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa';
+ const pose={x:1,z:2,yaw:0,color:'#344d81',seatId:null,reading:false,bookTitle:''};
+ rpc('visitor.presence',{...pose,visitorKey});
+ rpc('visitor.presence',{...pose,x:3,visitorKey});
+ expect(rpc('presence.sync',pose,member.token).data).toMatchObject([{x:3}]);
+ expect(rpc('visitor.presence.leave',{visitorKey}).ok).toBe(true);
+ expect(rpc('presence.sync',pose,member.token).data).toEqual([]);
+ rpc('visitor.presence',{...pose,visitorKey});
+ now(1_015_001);
+ expect(rpc('presence.sync',pose,member.token).data).toEqual([]);
+ expect(rpc('auth.leave',{},member.token).ok).toBe(true);
+ expect(rpc('visitor.presence',{...pose,visitorKey}).data).toEqual([]);
+});
 it('lets only operators set a memo ISBN and preserves existing ISBNs on member edits',()=>{
  const {rpc,op,enter,host}=fixture();
  const student=enter('123','Student');
