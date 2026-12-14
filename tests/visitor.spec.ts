@@ -37,7 +37,7 @@ test('a visitor can leave a greeting and keep an unfinished post through login',
  expect(await page.evaluate(()=>localStorage.getItem('dasan-bookmate-board-v1'))).toContain('로그인 전에 쓴 독서 인증');
 });
 
-test('a visitor starts reading without login and saves the completed session after login',async({page})=>{
+test('a visitor starts reading without login and keeps the completed record without login',async({page})=>{
  await page.goto('/');
  await expect(page.getByRole('button',{name:'환경 설정',exact:true})).toBeVisible();
  await expect(page.getByLabel('학번',{exact:true})).toHaveCount(0);
@@ -53,14 +53,8 @@ test('a visitor starts reading without login and saves the completed session aft
  const pages=page.getByLabel('마지막으로 읽은 쪽 (선택)');
  await pages.fill('36');
  await page.getByRole('button',{name:'독서 기록 저장',exact:true}).click();
- const login=page.getByRole('dialog',{name:'로그인하고 저장'});
- await login.getByRole('button',{name:'닫기'}).click();
- await expect(pages).toHaveValue('36');
- await page.getByRole('button',{name:'독서 기록 저장',exact:true}).click();
- await login.getByLabel('학번',{exact:true}).fill('123456');
- await login.getByLabel('이름',{exact:true}).fill('테스트');
- await login.getByRole('button',{name:'서재 입장'}).click();
- await expect(login).toHaveCount(0);
+ await expect(page.getByRole('dialog',{name:'로그인하고 저장'})).toHaveCount(0);
+ await page.reload();
  await page.getByRole('button',{name:'환경 설정',exact:true}).click();
  await page.getByLabel('2D 모드').check();
  await page.keyboard.press('Escape');

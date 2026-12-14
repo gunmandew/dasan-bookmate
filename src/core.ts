@@ -5,7 +5,7 @@ export const DEFAULT_ORBIT:Orbit={yaw:Math.atan2(4.7,11.3),pitch:.55};
 export function orbitCamera(orbit:Orbit,dx:number,dy:number):Orbit{return{yaw:orbit.yaw-dx*.006,pitch:Math.min(1.25,Math.max(.25,orbit.pitch+dy*.005))}}
 export function cameraMovement(input:Point,yaw:number):Point{return{x:input.x*Math.cos(yaw)+input.z*Math.sin(yaw),z:-input.x*Math.sin(yaw)+input.z*Math.cos(yaw)}}
 export function cameraPosition(focus:Point,orbit:Orbit){const horizontal=10.5*Math.cos(orbit.pitch);return{x:focus.x+Math.sin(orbit.yaw)*horizontal,y:1+10.5*Math.sin(orbit.pitch),z:focus.z+Math.cos(orbit.yaw)*horizontal}}
-export type Session={id:string;studentId?:string;seatId?:string;cohortId?:string;startedAt:number;endedAt:number|null;seconds:number;day:string;lastSeenAt?:number;bookTitle?:string;pagesRead?:number;pageReached?:number};
+export type Session={id:string;visitorNickname?:string;studentId?:string;seatId?:string;cohortId?:string;startedAt:number;endedAt:number|null;seconds:number;day:string;lastSeenAt?:number;bookTitle?:string;pagesRead?:number;pageReached?:number};
 export const ROOM={left:-7.8,right:16.15,back:-6.8,front:18.7};
 export const TABLES=[-4.5,4.5].flatMap(x=>[-4,1,6].map(z=>({x,z})));
 export type Seat=Point&{id:string;rotation:number;exit:Point;kind?:'chair'|'beanbag'};
