@@ -943,7 +943,9 @@ var BookmateGas = (() => {
       const p = { id: pid, owner: old?.owner ?? "local", ownerId: old?.ownerId ?? m.studentId, author: old?.author ?? author(m), type, title: text(v.title, 300), body: text(v.body, 1e4, 1), week: integer(v.week, 0, 12), createdAt: old?.createdAt ?? host.now(), cohortId: cid, revision: revision + 1 };
       if (scope) p.scope = scope;
       if (typeof v.publicNotice === "boolean") p.publicNotice = v.publicNotice;
-      for (const k of ["bookTitle", "quote", "bookIsbn", "koriId"]) if (v[k] !== void 0) p[k] = text(v[k], k === "quote" || k === "bookTitle" ? 200 : 120);
+      for (const k of ["bookTitle", "quote", "koriId"]) if (v[k] !== void 0) p[k] = text(v[k], k === "quote" || k === "bookTitle" ? 200 : 120);
+      const bookIsbn = m.role === "operator" && v.bookIsbn !== void 0 ? text(v.bookIsbn, 120) : m.role === "operator" ? void 0 : old?.bookIsbn;
+      if (bookIsbn !== void 0) p.bookIsbn = bookIsbn;
       if (v.bookCoverUrl !== void 0) p.bookCoverUrl = safeUrl(v.bookCoverUrl);
       if (v.pageNumber !== void 0) p.pageNumber = integer(v.pageNumber, 0, 1e7);
       if (v.readingSessionId !== void 0) p.readingSessionId = id(v.readingSessionId);
@@ -1494,7 +1496,6 @@ var BookmateGas = (() => {
         cohortId: input.cohortId,
         week: input.week,
         bookTitle: input.bookTitle,
-        bookIsbn: input.bookIsbn,
         pageNumber: input.pageNumber,
         quote: input.quote,
         scope: input.scope,

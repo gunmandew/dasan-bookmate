@@ -1,5 +1,19 @@
 import {it,expect} from 'vitest';
 import {createBookmateBackend,createMemoryHost,passwordCrypto} from '../apps-script/backend';
+it('lets only operators set a memo ISBN and preserves existing ISBNs on member edits',()=>{
+ const {rpc,op,enter,host}=fixture();
+ const student=enter('123','Student');
+ const {state}=rpc('library.load',{},student.token).data;
+ const memo={id:'student-memo',type:'memo',scope:'library',week:1,title:'',body:'본문',bookTitle:'읽은 책',pageNumber:12,bookIsbn:'9780140328721'};
+ const save=(token:string,personal:unknown,expectedRevision:number,post:unknown)=>rpc('library.save',{personal,expectedRevision,posts:{put:[post]}},token);
+ expect(save(student.token,state,0,memo).data.state.posts[0].bookIsbn).toBeUndefined();
+ const stored=host.inspect()!;
+ stored.posts[0].bookIsbn=memo.bookIsbn;
+ host.write(stored);
+ expect(save(student.token,state,1,{...memo,revision:1,body:'수정한 본문',bookIsbn:'9788936434120'}).data.state.posts[0].bookIsbn).toBe(memo.bookIsbn);
+ const operatorState=rpc('library.load',{},op.token).data.state;
+ expect(save(op.token,operatorState,0,{...memo,id:'operator-memo'}).data.state.posts[1].bookIsbn).toBe(memo.bookIsbn);
+});
 it('counts one reaction per visitor or account, and excludes private posts from visitor reactions',()=>{
  const {rpc,op,enter}=fixture();
  const {state}=rpc('library.load',{},op.token).data;
