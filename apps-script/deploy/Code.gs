@@ -1323,9 +1323,12 @@ var BookmateGas = (() => {
     }
     function marathonSnapshot(d, m) {
       const asOf = host.now(), week = seoulWeek(asOf);
-      const rows = d.members.filter((member2) => member2.role === "student" && member2.deletedAt === void 0).map((member2) => {
+      const rows = d.members.filter((member2) => member2.deletedAt === void 0).flatMap((member2) => {
         const personal = d.personal.find((row) => row.studentId === member2.studentId)?.state;
-        return { id: member2.studentId === m?.studentId ? "local" : member2.publicId, nickname: author(member2), koriId: personal?.profile.koriId, seconds: weeklyReadingSeconds(personal?.sessions ?? [], personal?.active ?? null, asOf, { capActiveAtCheckpoint: true }), isMe: member2.studentId === m?.studentId };
+        const seconds = weeklyReadingSeconds(personal?.sessions ?? [], personal?.active ?? null, asOf, { capActiveAtCheckpoint: true });
+        if (member2.role === "operator" && seconds === 0) return [];
+        const isMe = member2.studentId === m?.studentId;
+        return [{ id: isMe ? "local" : member2.publicId, nickname: author(member2), koriId: personal?.profile.koriId, seconds, isMe }];
       }).sort((a, b) => b.seconds - a.seconds || a.id.localeCompare(b.id));
       const guests = d.personal.filter((row) => row.studentId.startsWith("visitor-")).map(({ state }) => ({
         nickname: state.profile.nickname + " \xB7 \uBC29\uBB38\uC790",
@@ -1334,6 +1337,15 @@ var BookmateGas = (() => {
       })).filter((row) => row.seconds > 0).map((row, index) => ({ ...row, id: "visitor-" + index }));
       const visible = m ? rows : rows.filter((row) => row.seconds > 0).map((row, index) => ({ id: String(index + 1), nickname: "\uB3C5\uC790 " + (index + 1), seconds: row.seconds, isMe: false }));
       return { rows: [...visible, ...guests].sort((a, b) => b.seconds - a.seconds || a.id.localeCompare(b.id)), startDay: week.startDay, endDay: week.endDay, asOf };
+    }
+    function publicOperatorPhoto(d, post) {
+      return post.type !== "memo" && post.owner !== "sample" && post.publicNotice !== false && d.members.some((member2) => member2.role === "operator" && member2.studentId === post.ownerId) ? post.photoId : void 0;
+    }
+    function readPublicPhoto(d, p) {
+      const photoId = id(p.id);
+      if (!d.posts.some((post) => post.photoId === photoId && publicOperatorPhoto(d, post) === photoId)) fail("NOT_FOUND", "\uACF5\uAC1C\uB41C \uAC8C\uC2DC\uAE00 \uC0AC\uC9C4\uC744 \uCC3E\uC744 \uC218 \uC5C6\uC5B4\uC694.");
+      const file = host.readPhoto(photoId);
+      return { base64: host.encodeBase64(file.bytes), mime: file.mime };
     }
     function publicLibrary(d) {
       const settings = initialSettings();
@@ -1364,7 +1376,8 @@ var BookmateGas = (() => {
         pageNumber: p.pageNumber,
         quote: p.quote,
         bookIsbn: p.bookIsbn,
-        bookCoverUrl: p.bookCoverUrl
+        bookCoverUrl: p.bookCoverUrl,
+        photoId: publicOperatorPhoto(d, p)
       }));
       const guestbook = d.guestbook.filter((g) => g.owner === "visitor").map(({ id: id2, body, createdAt, author: author2 }) => ({ id: id2, body, createdAt, owner: "public", author: author2 }));
       return { posts, guestbook, settings };
@@ -1529,6 +1542,7 @@ var BookmateGas = (() => {
             host.write(d);
             return { ok: true, data: data2 };
           }
+          if (r.action === "visitor.photo") return { ok: true, data: readPublicPhoto(d, object(r.payload)) };
           if (r.action === "visitor.marathon") return { ok: true, data: marathonSnapshot(d) };
           if (r.action === "visitor.library") return { ok: true, data: publicLibrary(d) };
           if (r.action === "visitor.track") {
@@ -1597,7 +1611,7 @@ var BookmateGas = (() => {
     return { bookmate: bookmate2, setup_: setup_2, resetPassword_: resetPassword_2 };
   }
   var READ_ACTIONS = /* @__PURE__ */ new Set(["post.likes", "operator.visitors", "operator.members", "presence.sync", "auth.current", "member.list", "library.load", "library.shared", "marathon.list", "operator.load", "comments.list", "photo.get", "report.collect"]);
-  var ACTIONS = /* @__PURE__ */ new Set(["post.likes", "post.like", "visitor.likes", "visitor.like", "operator.visitors", "visitor.track", "visitor.reading", "visitor.reading.save", "visitor.post", "visitor.marathon", "visitor.library", "visitor.guestbook", "visitor.presence", "operator.deleteMember", "operator.setMemberDeleted", "operator.members", "operator.allowStudents", "operator.removeAllowed", "operator.issueReset", "presence.sync", "invite.issue", "auth.enter", "auth.current", "auth.leave", "auth.password", "member.update", "member.list", "library.load", "library.shared", "marathon.list", "library.save", "operator.load", "operator.save", "cohort.join", "comments.list", "comments.add", "comments.remove", "comments.removeForPost", "photo.get", "report.collect"]);
+  var ACTIONS = /* @__PURE__ */ new Set(["visitor.photo", "post.likes", "post.like", "visitor.likes", "visitor.like", "operator.visitors", "visitor.track", "visitor.reading", "visitor.reading.save", "visitor.post", "visitor.marathon", "visitor.library", "visitor.guestbook", "visitor.presence", "operator.deleteMember", "operator.setMemberDeleted", "operator.members", "operator.allowStudents", "operator.removeAllowed", "operator.issueReset", "presence.sync", "invite.issue", "auth.enter", "auth.current", "auth.leave", "auth.password", "member.update", "member.list", "library.load", "library.shared", "marathon.list", "library.save", "operator.load", "operator.save", "cohort.join", "comments.list", "comments.add", "comments.remove", "comments.removeForPost", "photo.get", "report.collect"]);
   function photoMime(bytes) {
     if (bytes.length >= 8 && [137, 80, 78, 71, 13, 10, 26, 10].every((v, i) => bytes[i] === v)) return "image/png";
     if (bytes.length >= 3 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return "image/jpeg";

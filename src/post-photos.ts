@@ -23,8 +23,8 @@ async function blobDataUrl(photo:Blob){
  const value=`data:${photo.type};base64,${btoa(binary)}`;if(!validatePostPhotoDataUrl(value))throw new Error('사진 파일 형식을 확인해 주세요.');return value;
 }
 export async function readPostPhoto(file:File):Promise<string>{const {prepareCommentPhoto}=await import('./comments-store');return blobDataUrl(await prepareCommentPhoto(file))}
-export async function resolvePostPhoto(post:PhotoPost):Promise<string|undefined>{
+export async function resolvePostPhoto(post:PhotoPost,visitor=false):Promise<string|undefined>{
  if(post.type==='memo'||post.clearPhoto)return;const local=localPostPhoto(post);if(local)return local;if(!post.photoId)return;
- const {getRemotePhoto,remoteEnabled}=await import('./remote');if(!remoteEnabled())return;return blobDataUrl(await getRemotePhoto(post.photoId));
+ const {getRemotePhoto,remoteEnabled}=await import('./remote');if(!remoteEnabled())return;return blobDataUrl(await getRemotePhoto(post.photoId,visitor));
 }
 
