@@ -613,6 +613,30 @@ var BookmateGas = (() => {
     /* @__PURE__ */ oidNist(1)
   );
 
+  // src/content.ts
+  var SITE = {
+    title: "\uB2E4\uC0B0\uC758 \uC11C\uC7AC",
+    menus: { memos: "\uCC45 \uC18D \uBA54\uBAA8", board: "\uAC8C\uC2DC\uD310", marathon: "\uBA85\uC608\uC758 \uC804\uB2F9", guest: "\uBC29\uBA85\uB85D", records: "\uB3C5\uC11C \uAE30\uB85D" },
+    panels: { desk: "\uAE30\uB85D \uB0A8\uAE30\uAE30", memos: "\uCC45 \uC18D \uBA54\uBAA8", board: "\uAC8C\uC2DC\uD310", marathon: "\uBA85\uC608\uC758 \uC804\uB2F9", guest: "\uBC29\uBA85\uB85D", records: "\uB3C5\uC11C \uAE30\uB85D", profile: "\uD504\uB85C\uD544", settings: "\uC124\uC815", help: "\uC870\uC791 \uBC29\uBC95", seats: "\uC88C\uC11D", recover: "\uC9C4\uD589 \uC911 \uB3C5\uC11C", export: "\uB0B4\uBCF4\uB0B4\uAE30", operator: "\uC6B4\uC601\uC790 \uD398\uC774\uC9C0" }
+  };
+
+  // src/core.ts
+  var DEFAULT_ORBIT = { yaw: Math.atan2(4.7, 11.3), pitch: 0.55 };
+  var TABLES = [-4.5, 4.5].flatMap((x) => [-4, 1, 6].map((z) => ({ x, z })));
+  var SEATS = TABLES.flatMap((t, i) => [-0.72, 0.72].flatMap((dx, j) => [-1, 1].map((side, k) => ({ id: `${i + 1}-${j * 2 + k + 1}`, x: t.x + dx, z: t.z + side * 1.32, rotation: side < 0 ? 0 : Math.PI, exit: { x: t.x + dx, z: t.z + side * 1.95 } }))));
+  var BEANBAGS = [-5.6, -2, 2, 5.6].map((x, i) => ({ id: `beanbag-${i + 1}`, kind: "beanbag", x, z: 12.8, rotation: [0.14, 0.06, -0.06, -0.14][i], exit: { x, z: 12.8 + 1.8 } }));
+  var ALL_SEATS = [...SEATS, ...BEANBAGS];
+  var STATIONS = [
+    { id: "board", label: SITE.menus.board, x: 0, z: -7.4, rotation: 0, width: 5.6, depth: 0.4, approach: { x: 0, z: -6.1 } },
+    { id: "marathon", label: "\uBA85\uC608\uC758 \uC804\uB2F9", x: -8.35, z: -4.2, rotation: Math.PI / 2, width: 3.5, depth: 0.4, approach: { x: -7, z: -4.2 } },
+    { id: "memos", label: SITE.menus.memos, x: 5.35, z: -7.4, rotation: 0, width: 4.6, depth: 0.4, approach: { x: 5.35, z: -6.2 } },
+    { id: "guest", label: SITE.menus.guest, x: 10.8, z: 1.5, rotation: -Math.PI / 2, width: 1.5, depth: 1, approach: { x: 9.8, z: 1.5 } },
+    { id: "records", label: SITE.menus.records, x: 11.7, z: 10.5, rotation: -Math.PI / 2, width: 1.5, depth: 1, approach: { x: 10.7, z: 10.5 } }
+  ];
+  function seoulDay(time = Date.now()) {
+    return new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit" }).format(time);
+  }
+
   // src/exchange.ts
   var validMemoPage = (page) => typeof page === "number" && Number.isSafeInteger(page) && page >= 1 && page <= 1e5;
   function memoInputError(page, quote, required = false) {
@@ -655,30 +679,6 @@ var BookmateGas = (() => {
     if (pageError) return pageError;
     if (rules.quote === "required" && !post.quote?.trim()) return `${form.labels.quote}\uC744 \uC785\uB825\uD574 \uC8FC\uC138\uC694.`;
     return null;
-  }
-
-  // src/content.ts
-  var SITE = {
-    title: "\uB2E4\uC0B0\uC758 \uC11C\uC7AC",
-    menus: { memos: "\uCC45 \uC18D \uBA54\uBAA8", board: "\uAC8C\uC2DC\uD310", marathon: "\uBA85\uC608\uC758 \uC804\uB2F9", guest: "\uBC29\uBA85\uB85D", records: "\uB3C5\uC11C \uAE30\uB85D" },
-    panels: { desk: "\uAE30\uB85D \uB0A8\uAE30\uAE30", memos: "\uCC45 \uC18D \uBA54\uBAA8", board: "\uAC8C\uC2DC\uD310", marathon: "\uBA85\uC608\uC758 \uC804\uB2F9", guest: "\uBC29\uBA85\uB85D", records: "\uB3C5\uC11C \uAE30\uB85D", profile: "\uD504\uB85C\uD544", settings: "\uC124\uC815", help: "\uC870\uC791 \uBC29\uBC95", seats: "\uC88C\uC11D", recover: "\uC9C4\uD589 \uC911 \uB3C5\uC11C", export: "\uB0B4\uBCF4\uB0B4\uAE30", operator: "\uC6B4\uC601\uC790 \uD398\uC774\uC9C0" }
-  };
-
-  // src/core.ts
-  var DEFAULT_ORBIT = { yaw: Math.atan2(4.7, 11.3), pitch: 0.55 };
-  var TABLES = [-4.5, 4.5].flatMap((x) => [-4, 1, 6].map((z) => ({ x, z })));
-  var SEATS = TABLES.flatMap((t, i) => [-0.72, 0.72].flatMap((dx, j) => [-1, 1].map((side, k) => ({ id: `${i + 1}-${j * 2 + k + 1}`, x: t.x + dx, z: t.z + side * 1.32, rotation: side < 0 ? 0 : Math.PI, exit: { x: t.x + dx, z: t.z + side * 1.95 } }))));
-  var BEANBAGS = [-5.6, -2, 2, 5.6].map((x, i) => ({ id: `beanbag-${i + 1}`, kind: "beanbag", x, z: 12.8, rotation: [0.14, 0.06, -0.06, -0.14][i], exit: { x, z: 12.8 + 1.8 } }));
-  var ALL_SEATS = [...SEATS, ...BEANBAGS];
-  var STATIONS = [
-    { id: "board", label: SITE.menus.board, x: 0, z: -7.4, rotation: 0, width: 5.6, depth: 0.4, approach: { x: 0, z: -6.1 } },
-    { id: "marathon", label: "\uBA85\uC608\uC758 \uC804\uB2F9", x: -8.35, z: -4.2, rotation: Math.PI / 2, width: 3.5, depth: 0.4, approach: { x: -7, z: -4.2 } },
-    { id: "memos", label: SITE.menus.memos, x: 5.35, z: -7.4, rotation: 0, width: 4.6, depth: 0.4, approach: { x: 5.35, z: -6.2 } },
-    { id: "guest", label: SITE.menus.guest, x: 10.8, z: 1.5, rotation: -Math.PI / 2, width: 1.5, depth: 1, approach: { x: 9.8, z: 1.5 } },
-    { id: "records", label: SITE.menus.records, x: 11.7, z: 10.5, rotation: -Math.PI / 2, width: 1.5, depth: 1, approach: { x: 10.7, z: 10.5 } }
-  ];
-  function seoulDay(time = Date.now()) {
-    return new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit" }).format(time);
   }
 
   // src/marathon.ts
@@ -1018,6 +1018,9 @@ var BookmateGas = (() => {
       }
       const m = authenticate(d, r.token);
       switch (r.action) {
+        case "operator.visitors":
+          operator(m);
+          return visitorStats(d);
         case "operator.members":
           operator(m);
           return { members: d.members.filter((a) => a.role === "student").map((a) => ({ ...member(a), publicId: a.publicId, deletedAt: a.deletedAt })), allowedStudents: d.allowedStudents };
@@ -1318,7 +1321,13 @@ var BookmateGas = (() => {
         const personal = d.personal.find((row) => row.studentId === member2.studentId)?.state;
         return { id: member2.studentId === m?.studentId ? "local" : member2.publicId, nickname: author(member2), koriId: personal?.profile.koriId, seconds: weeklyReadingSeconds(personal?.sessions ?? [], personal?.active ?? null, asOf, { capActiveAtCheckpoint: true }), isMe: member2.studentId === m?.studentId };
       }).sort((a, b) => b.seconds - a.seconds || a.id.localeCompare(b.id));
-      return { rows: m ? rows : rows.filter((row) => row.seconds > 0).map((row, index) => ({ id: String(index + 1), nickname: "\uB3C5\uC790 " + (index + 1), seconds: row.seconds, isMe: false })), startDay: week.startDay, endDay: week.endDay, asOf };
+      const guests = d.personal.filter((row) => row.studentId.startsWith("visitor-")).map(({ state }) => ({
+        nickname: state.profile.nickname + " \xB7 \uBC29\uBB38\uC790",
+        seconds: weeklyReadingSeconds(state.sessions, null, asOf),
+        isMe: false
+      })).filter((row) => row.seconds > 0).map((row, index) => ({ ...row, id: "visitor-" + index }));
+      const visible = m ? rows : rows.filter((row) => row.seconds > 0).map((row, index) => ({ id: String(index + 1), nickname: "\uB3C5\uC790 " + (index + 1), seconds: row.seconds, isMe: false }));
+      return { rows: [...visible, ...guests].sort((a, b) => b.seconds - a.seconds || a.id.localeCompare(b.id)), startDay: week.startDay, endDay: week.endDay, asOf };
     }
     function publicLibrary(d) {
       const settings = initialSettings();
@@ -1344,13 +1353,45 @@ var BookmateGas = (() => {
       const guestbook = d.guestbook.filter((g) => g.owner === "visitor").map(({ id: id2, body, createdAt, author: author2 }) => ({ id: id2, body, createdAt, owner: "public", author: author2 }));
       return { posts, guestbook, settings };
     }
+    function recordVisitor(d, p, wrote = false) {
+      const actor = visitorIdentity(p), day = seoulDay(host.now());
+      const cutoff = seoulDay(host.now() - 29 * 864e5);
+      let row = d.personal.find((record) => record.studentId === actor.studentId);
+      if (!row) {
+        row = { studentId: actor.studentId, state: emptyPersonal(actor), revision: 0 };
+        d.personal.push(row);
+      }
+      const visited = row.visitDays?.includes(day);
+      const written = row.writeDays?.includes(day);
+      if (!visited) row.visitDays = [...(row.visitDays ?? []).filter((date) => date >= cutoff), day];
+      if (wrote && !written) row.writeDays = [...(row.writeDays ?? []).filter((date) => date >= cutoff), day];
+      return !visited || wrote && !written;
+    }
+    function visitorStats(d) {
+      const now = host.now();
+      const visitors = d.personal.filter((row) => row.studentId.startsWith("visitor-"));
+      return [1, 7, 30].map((days) => {
+        const start = seoulDay(now - (days - 1) * 864e5);
+        return {
+          days,
+          visitors: visitors.filter((row) => row.visitDays?.some((day) => day >= start)).length,
+          writers: visitors.filter((row) => row.writeDays?.some((day) => day >= start)).length
+        };
+      });
+    }
     function saveVisitorPost(d, p) {
+      storeVisitorPost(d, p);
+      recordVisitor(d, p, true);
+      host.write(d);
+      return publicLibrary(d).posts;
+    }
+    function storeVisitorPost(d, p) {
       const visitor = visitorIdentity(p), input = object(p.post), pid = id(input.id);
       if (!["reading", "mission", "memo"].includes(input.type)) fail("FORBIDDEN");
       const existing = d.posts.find((post2) => post2.id === pid);
       if (existing) {
         if (existing.ownerId !== visitor.studentId) fail("CONFLICT");
-        return publicLibrary(d).posts;
+        return;
       }
       const recent = d.posts.filter((post2) => post2.ownerId?.startsWith("visitor-") && host.now() - post2.createdAt < 6e4);
       if (recent.length >= 20 || recent.some((post2) => post2.ownerId === visitor.studentId && host.now() - post2.createdAt < 1e4)) fail("THROTTLED", "\uC7A0\uC2DC \uB4A4 \uB2E4\uC2DC \uB0A8\uACA8 \uC8FC\uC138\uC694.");
@@ -1372,8 +1413,31 @@ var BookmateGas = (() => {
         publicNotice: true
       };
       putPost(d, visitor, post, [], []);
+    }
+    function visitorReading(d, p, save = false) {
+      const actor = visitorIdentity(p);
+      let row = d.personal.find((record) => record.studentId === actor.studentId);
+      if (!save) return row?.state.sessions ?? [];
+      const input = object(p.session);
+      const session = cleanSession({ ...input, studentId: actor.studentId }, actor, false);
+      const now = host.now(), end = session.endedAt;
+      if (end > now + 6e4 || end < now - 864e5 || end - session.startedAt > 432e5) fail("VALIDATION", "\uB3C5\uC11C \uC2DC\uAC01\uC744 \uD655\uC778\uD574 \uC8FC\uC138\uC694.");
+      session.seconds = Math.floor((end - session.startedAt) / 1e3);
+      const prior = row?.state.sessions ?? [];
+      if (prior.some((s) => s.id === session.id)) return prior;
+      if (prior.length >= 1e4 || prior.some((s) => s.startedAt < end && (s.endedAt ?? 0) > session.startedAt)) fail("CONFLICT", "\uACB9\uCE58\uB294 \uB3C5\uC11C \uC2DC\uAC04\uC774 \uC774\uBBF8 \uC800\uC7A5\uB410\uC5B4\uC694.");
+      session.visitorNickname = actor.nickname;
+      if (p.post !== void 0) storeVisitorPost(d, p);
+      if (!row) {
+        row = { studentId: actor.studentId, state: emptyPersonal(actor), revision: 0 };
+        d.personal.push(row);
+      }
+      row.state.profile.nickname = actor.nickname;
+      row.state.sessions = [session, ...prior];
+      row.revision++;
+      recordVisitor(d, p, p.post !== void 0);
       host.write(d);
-      return publicLibrary(d).posts;
+      return row.state.sessions;
     }
     function visit(d, p) {
       const actor = visitorIdentity(p), gid = id(p.id), body = text(p.body, 300, 1);
@@ -1385,6 +1449,7 @@ var BookmateGas = (() => {
         return publicLibrary(d).guestbook;
       }
       if (d.guestbook.filter((g) => g.owner === "visitor" && host.now() - g.createdAt < 6e4).length >= 20 || d.guestbook.some((g) => g.ownerId === actor.studentId && host.now() - g.createdAt < 3e4)) fail("THROTTLED", "\uC7A0\uC2DC \uB4A4 \uB2E4\uC2DC \uB0A8\uACA8 \uC8FC\uC138\uC694.");
+      recordVisitor(d, p, true);
       d.guestbook.push({ id: gid, owner: "visitor", ownerId: actor.studentId, author: author2, body, createdAt: host.now(), revision: 1 });
       host.write(d);
       return publicLibrary(d).guestbook;
@@ -1416,6 +1481,12 @@ var BookmateGas = (() => {
           const d = getDb();
           if (r.action === "visitor.marathon") return { ok: true, data: marathonSnapshot(d) };
           if (r.action === "visitor.library") return { ok: true, data: publicLibrary(d) };
+          if (r.action === "visitor.track") {
+            if (recordVisitor(d, object(r.payload))) host.write(d);
+            return { ok: true, data: null };
+          }
+          if (r.action === "visitor.reading") return { ok: true, data: visitorReading(d, object(r.payload)) };
+          if (r.action === "visitor.reading.save") return { ok: true, data: visitorReading(d, object(r.payload), true) };
           if (r.action === "visitor.post") return { ok: true, data: saveVisitorPost(d, object(r.payload)) };
           if (r.action === "visitor.guestbook") return { ok: true, data: visit(d, object(r.payload)) };
           const actor = r.action === "auth.enter" ? void 0 : authenticate(d, r.token), data = publicResponse(d, dispatch(d, r, uploaded, deleted), actor);
@@ -1475,8 +1546,8 @@ var BookmateGas = (() => {
     }
     return { bookmate: bookmate2, setup_: setup_2, resetPassword_: resetPassword_2 };
   }
-  var READ_ACTIONS = /* @__PURE__ */ new Set(["operator.members", "presence.sync", "auth.current", "member.list", "library.load", "library.shared", "marathon.list", "operator.load", "comments.list", "photo.get", "report.collect"]);
-  var ACTIONS = /* @__PURE__ */ new Set(["visitor.post", "visitor.marathon", "visitor.library", "visitor.guestbook", "visitor.presence", "operator.deleteMember", "operator.setMemberDeleted", "operator.members", "operator.allowStudents", "operator.removeAllowed", "operator.issueReset", "presence.sync", "invite.issue", "auth.enter", "auth.current", "auth.leave", "auth.password", "member.update", "member.list", "library.load", "library.shared", "marathon.list", "library.save", "operator.load", "operator.save", "cohort.join", "comments.list", "comments.add", "comments.remove", "comments.removeForPost", "photo.get", "report.collect"]);
+  var READ_ACTIONS = /* @__PURE__ */ new Set(["operator.visitors", "operator.members", "presence.sync", "auth.current", "member.list", "library.load", "library.shared", "marathon.list", "operator.load", "comments.list", "photo.get", "report.collect"]);
+  var ACTIONS = /* @__PURE__ */ new Set(["operator.visitors", "visitor.track", "visitor.reading", "visitor.reading.save", "visitor.post", "visitor.marathon", "visitor.library", "visitor.guestbook", "visitor.presence", "operator.deleteMember", "operator.setMemberDeleted", "operator.members", "operator.allowStudents", "operator.removeAllowed", "operator.issueReset", "presence.sync", "invite.issue", "auth.enter", "auth.current", "auth.leave", "auth.password", "member.update", "member.list", "library.load", "library.shared", "marathon.list", "library.save", "operator.load", "operator.save", "cohort.join", "comments.list", "comments.add", "comments.remove", "comments.removeForPost", "photo.get", "report.collect"]);
   function photoMime(bytes) {
     if (bytes.length >= 8 && [137, 80, 78, 71, 13, 10, 26, 10].every((v, i) => bytes[i] === v)) return "image/png";
     if (bytes.length >= 3 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return "image/jpeg";

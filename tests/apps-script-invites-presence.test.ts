@@ -1,5 +1,27 @@
 import {it,expect} from 'vitest';
 import {createBookmateBackend,createMemoryHost,passwordCrypto} from '../apps-script/backend';
+it('uploads a visitor session, publishes only its totals, and counts distinct visiting browsers',()=>{
+ const {rpc,now}=fixture();
+ const time=Date.parse('2026-12-14T02:00:00Z');
+ now(time);
+ const op=rpc('auth.enter',{studentId:'20250105',name:'Owner',password:'owner-password'}).data;
+ const visitorKey='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa';
+ const otherKey='bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb';
+ const reader={visitorKey,nickname:'푸른 책갈피'};
+ expect(rpc('visitor.track',reader).ok).toBe(true);
+ expect(rpc('visitor.track',reader).ok).toBe(true);
+ expect(rpc('visitor.track',{visitorKey:otherKey}).ok).toBe(true);
+ const session={id:'guest-reading',startedAt:time-60000,endedAt:time,seconds:60,day:'2026-12-14',bookTitle:'개인 도서',pageReached:12};
+ const post={id:'visitor-memo',type:'memo',scope:'library',title:'',body:'공유 메모',bookTitle:'개인 도서',pageNumber:12,week:1};
+ expect(rpc('visitor.reading.save',{...reader,session,post})).toMatchObject({ok:true});
+ expect(rpc('visitor.reading.save',{...reader,session,post}).data).toHaveLength(1);
+ expect(rpc('visitor.reading',reader).data[0]).toMatchObject({bookTitle:'개인 도서',pageReached:12,seconds:60,visitorNickname:'푸른 책갈피'});
+ expect(rpc('visitor.reading',{visitorKey:otherKey}).data).toEqual([]);
+ expect(rpc('visitor.marathon').data.rows[0]).toEqual({id:'visitor-0',nickname:'푸른 책갈피 · 방문자',seconds:60,isMe:false});
+ expect(rpc('visitor.library').data.posts[0]).toMatchObject({id:'visitor-memo',author:'푸른 책갈피'});
+ expect(rpc('operator.visitors').error.code).toBe('AUTH_EXPIRED');
+ expect(rpc('operator.visitors',{},op.token).data[0]).toEqual({days:1,visitors:2,writers:1});
+});
 it('shows board posts and memos anonymously while respecting private settings',()=>{
  const {rpc,op,enter,host}=fixture();
  const visitorKey='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa';

@@ -42,6 +42,12 @@ function visitorNickname(){
 type Entry={user:Member;initial:State;settings:OperatorState};
 type VisitorLibrary=Pick<State,'posts'|'guestbook'>&{settings:OperatorState};
 const VISITOR_READING='dasan-bookmate-visitor-reading-v1';
+const VISITOR_RECORD_KEY='dasan-bookmate-visitor-record-key';
+function visitorRecordKey(){
+ const fresh=crypto.randomUUID();
+ try{const saved=localStorage.getItem(VISITOR_RECORD_KEY);if(saved)return saved;localStorage.setItem(VISITOR_RECORD_KEY,fresh)}catch{/* Use a key for this visit. */}
+ return fresh;
+}
 type VisitorReading={sessions:State['sessions'];memos:State['posts'];lastBookTitle?:string};
 function loadVisitorReading():VisitorReading{
  try{
@@ -91,6 +97,7 @@ export default function App(){
   onMemberChange={async nickname=>{const user=await authRepository.update!(nickname);setSession(s=>s?{...s,user}:s)}}/>;
 }
 function LibraryApp({user,initial,initialSettings,onLogout,onMemberChange,visitorKey,onUpgrade}:{user:Member;initial:State;initialSettings:OperatorState;onLogout:()=>Promise<void>;onMemberChange:(nickname:string)=>Promise<void>;visitorKey?:string;onUpgrade:(entry:Entry)=>void}){
+ const [recordKey]=useState(()=>visitorKey?visitorRecordKey():undefined);
  const [pendingLogin,setPendingLogin]=useState<{save:(entry:Entry)=>Promise<Entry>;cancel:()=>void}|null>(null);
  const [loginBusy,setLoginBusy]=useState(false);
  const loginBusyRef=useRef(false);
@@ -155,6 +162,21 @@ function LibraryApp({user,initial,initialSettings,onLogout,onMemberChange,visito
   }).catch(()=>{if(!stale)notify('공개 글을 불러오지 못했어요.')});
   return()=>{stale=true};
  },[visitorKey,modal,notify]);
+ useEffect(()=>{
+  if(!recordKey||!remoteEnabled())return;
+  let ignore=false;
+  void remoteRpc<State['sessions']>('visitor.reading',{visitorKey:recordKey},true).then(sessions=>{
+   if(!ignore)setState(s=>({...s,sessions:[...s.sessions,...sessions.filter(saved=>!s.sessions.some(local=>local.id===saved.id))].sort((a,b)=>b.startedAt-a.startedAt)}));
+  }).catch(()=>{if(!ignore)notify('방문자 독서 기록을 불러오지 못했어요.')});
+  return()=>{ignore=true};
+ },[recordKey,notify]);
+ useEffect(()=>{
+  if(!recordKey||!remoteEnabled())return;
+  const track=()=>void remoteRpc('visitor.track',{visitorKey:recordKey},true).catch(()=>{});
+  track();
+  const timer=window.setInterval(track,60*60*1000);
+  return()=>clearInterval(timer);
+ },[recordKey]);
  useEffect(()=>{if(visitorKey||tabOwner!=='owner')return;const basis=previousView.current;previousView.current=state;void libraryRepository.save(user.studentId,state,basis).then(()=>{setSaveError(false);setSaveErrorMessage('')}).catch(error=>{setSaveError(true);setSaveErrorMessage(error instanceof Error?error.message:'저장하지 못했어요.')})},[state,tabOwner]);
  useEffect(()=>{if(visitorKey||!reading||pendingEnd||tabOwner!=='owner')return;const checkpoint=()=>setState(s=>s.active?{...s,active:{...s.active,lastSeenAt:Date.now()}}:s);const timer=window.setInterval(checkpoint,remoteEnabled()?60000:15000);const leaving=()=>{const current=stateRef.current;if(current.active)void libraryRepository.save(user.studentId,{...current,active:{...current.active,lastSeenAt:Date.now()}},current).catch(()=>{})};window.addEventListener('pagehide',leaving);return()=>{clearInterval(timer);window.removeEventListener('pagehide',leaving)}},[reading,pendingEnd,tabOwner]);
  useEffect(()=>{if(!toast)return;const t=window.setTimeout(()=>setToast(''),4500);return()=>clearTimeout(t)},[toast]);
@@ -217,13 +239,23 @@ function LibraryApp({user,initial,initialSettings,onLogout,onMemberChange,visito
   const saved=loadVisitorReading();
   const publicPosts=current.posts.filter(post=>post.owner!=='visitor-local');
   const active={...current.active,cohortId:DEFAULT_COHORT_ID,visitorNickname:current.profile.nickname};
-  const next=finishReadingWithMemo({...current,active,sessions:saved.sessions,posts:saved.memos},pendingEnd.cutoff,{title:bookTitle,pageReached,memo},loadOperatorState());
+  const next=finishReadingWithMemo({...current,active,sessions:remoteEnabled()?current.sessions:saved.sessions,posts:remoteEnabled()?[]:saved.memos},pendingEnd.cutoff,{title:bookTitle,pageReached,memo},loadOperatorState());
   const memos=next.posts.map(post=>({...post,owner:'visitor-local'}));
-  localStorage.setItem(VISITOR_READING,JSON.stringify({sessions:next.sessions,memos,lastBookTitle:next.lastBookTitle}));
-  setState({...next,posts:[...publicPosts,...memos]});
+  if(remoteEnabled()){
+   const session=next.sessions.find(item=>item.id===active.id);
+   if(!session||!recordKey)throw new Error('저장할 독서 기록을 찾지 못했어요.');
+   const uploaded=await remoteRpc<State['sessions']>('visitor.reading.save',{
+    visitorKey:recordKey,nickname:current.profile.nickname,session,post:next.posts[0]
+   },true);
+   setState({...next,posts:current.posts,sessions:uploaded});
+   setHallSnapshot(null);
+  }else{
+   localStorage.setItem(VISITOR_READING,JSON.stringify({sessions:next.sessions,memos,lastBookTitle:next.lastBookTitle}));
+   setState({...next,posts:[...publicPosts,...memos]});
+  }
   if(pendingEnd.stand)setSeat(null);
   setReadingForm(null);setPendingEnd(null);
-  notify('이 브라우저에 독서 기록을 저장했어요.');
+  notify(remoteEnabled()?'독서 기록을 저장했어요.':'이 브라우저에 독서 기록을 저장했어요.');
   return;
  }const next=finishReadingWithMemo(stateRef.current,pendingEnd.cutoff,{title:bookTitle,pageReached,memo},operations);await libraryRepository.save(user.studentId,next,stateRef.current);setState(next);setRecover(false);if(pendingEnd.stand)setSeat(null);notify(memo?'독서 기록과 메모를 저장했습니다.':'독서 시간을 저장했습니다.')}finally{savingReading.current=false}}setReadingForm(null);setPendingEnd(null)}}/></Modal>}
   {modal&&tabOwner==='owner'&&<Modal suspended={!!pendingLogin} title={modal in site.menus?(site.menus[modal as keyof typeof site.menus]??SITE.panels[modal]):SITE.panels[modal]} onClose={close} wide={modal==='board'||modal==='memos'||modal==='seats'||modal==='operator'} className={modal==='board'||modal==='memos'||modal==='operator'?'board-modal':''}>
@@ -235,7 +267,7 @@ function LibraryApp({user,initial,initialSettings,onLogout,onMemberChange,visito
   const draft=posts.find(p=>p.ownerId===user.studentId);
   if(!draft)return;
   const shared=remoteEnabled()
-   ? await remoteRpc<State['posts']>('visitor.post',{visitorKey,nickname:stateRef.current.profile.nickname,post:draft},true)
+   ? await remoteRpc<State['posts']>('visitor.post',{visitorKey:recordKey,nickname:stateRef.current.profile.nickname,post:draft},true)
    : [{...draft,owner:'public',ownerId:undefined},...stateRef.current.posts];
   setState(s=>({...s,posts:[...shared.filter(post=>post.owner!=='visitor-local'),...loadVisitorReading().memos]}));
   return;
@@ -247,13 +279,13 @@ function LibraryApp({user,initial,initialSettings,onLogout,onMemberChange,visito
   guestRequest.current=request;
   setGuestBusy(true);
   try{
-   const guestbook=remoteEnabled()?await remoteRpc<State['guestbook']>('visitor.guestbook',{...request,visitorKey,nickname:state.profile.nickname},true):[{...request,owner:'public',author:state.profile.nickname==='방문자'?'방문자':state.profile.nickname+' · 방문자',createdAt:Date.now()},...stateRef.current.guestbook];
+   const guestbook=remoteEnabled()?await remoteRpc<State['guestbook']>('visitor.guestbook',{...request,visitorKey:recordKey,nickname:state.profile.nickname},true):[{...request,owner:'public',author:state.profile.nickname==='방문자'?'방문자':state.profile.nickname+' · 방문자',createdAt:Date.now()},...stateRef.current.guestbook];
    setState(s=>({...s,guestbook}));setGuest('');guestRequest.current=null;notify('저장했습니다.');
   }catch(error){notify(error instanceof Error?error.message:'방명록을 저장하지 못했어요.')}
   finally{setGuestBusy(false)}
   return;
  }setState(s=>({...s,guestbook:[{id:crypto.randomUUID(),owner:'local',ownerId:user.studentId,author:s.profile.nickname,body:guest.trim(),createdAt:Date.now()},...s.guestbook]}));setGuest('');notify('저장했습니다.')}}><label>방명록 내용<textarea placeholder="오늘의 서재에 한마디를 남겨 주세요." value={guest} onChange={e=>setGuest(e.target.value)} required maxLength={300} rows={3} disabled={guestBusy}/></label><button className="primary" aria-label="방명록 남기기" disabled={guestBusy}>인사 남기기<ArrowRight size={15}/></button></form><div className="guest-list">{state.guestbook.map(g=><article key={g.id}><Leaf size={18}/><div><p>{g.body}</p><small>{g.ownerId===user.studentId?state.profile.nickname:g.author} · {dateTime(g.createdAt)}</small></div>{(operator||(g.owner==='local'&&g.ownerId===user.studentId))&&<button className="icon-button" aria-label={`방명록 삭제 ${g.body}`} onClick={()=>setState(s=>({...s,guestbook:s.guestbook.filter(x=>x.id!==g.id)}))}><Trash2 size={15}/></button>}</article>)}</div></>}
-   {modal==='records'&&<>{visitorKey&&<p className="fine-print">방문자 독서 기록은 이 브라우저에 저장됩니다.</p>}<p className="modal-description">{site.descriptions.records}</p><div className="record-stats"><div><Clock3 size={19}/><strong>{clock(total)}</strong><span>누적 독서 시간 · 오늘 {Math.floor(today/60)}분</span></div><div><BookOpen size={19}/><strong>{state.sessions.length}</strong><span>완료한 독서 세션</span></div></div>{reading&&<div className="inline-note">지금 읽고 있어요 · {clock(seconds)} · 종료하면 아래에 저장됩니다.</div>}<ReadingGarden sessions={state.sessions} active={reading?state.active:null} now={pendingEnd?.cutoff??now}/><h3 className="section-title">최근의 독서</h3>{!state.sessions.length?<div className="empty-state"><BookOpen size={35} strokeWidth={1}/><p>독서 기록이 없습니다.<br/></p></div>:<div className="sessions">{state.sessions.map(s=><div data-testid="session-record" key={s.id}><span><BookOpen size={17}/><span>{s.bookTitle||'책 제목 미기록'}<small>{s.visitorNickname&&s.visitorNickname+' · '}{dateTime(s.startedAt)} · {s.pageReached!==undefined?`${s.pageReached}쪽까지${s.pagesRead===undefined?'':` · ${s.pagesRead}쪽 읽음`}`:s.pagesRead===undefined?'쪽수 미기록':`${s.pagesRead}쪽 읽음`}</small></span></span><strong>{clock(s.seconds)}</strong></div>)}</div>}</>}
+   {modal==='records'&&<>{visitorKey&&<p className="fine-print">{remoteEnabled()?'방문자 기록은 서버에 저장되고, 이 브라우저에서 다시 볼 수 있어요.':'방문자 독서 기록은 이 브라우저에 저장됩니다.'}</p>}<p className="modal-description">{site.descriptions.records}</p><div className="record-stats"><div><Clock3 size={19}/><strong>{clock(total)}</strong><span>누적 독서 시간 · 오늘 {Math.floor(today/60)}분</span></div><div><BookOpen size={19}/><strong>{state.sessions.length}</strong><span>완료한 독서 세션</span></div></div>{reading&&<div className="inline-note">지금 읽고 있어요 · {clock(seconds)} · 종료하면 아래에 저장됩니다.</div>}<ReadingGarden sessions={state.sessions} active={reading?state.active:null} now={pendingEnd?.cutoff??now}/><h3 className="section-title">최근의 독서</h3>{!state.sessions.length?<div className="empty-state"><BookOpen size={35} strokeWidth={1}/><p>독서 기록이 없습니다.<br/></p></div>:<div className="sessions">{state.sessions.map(s=><div data-testid="session-record" key={s.id}><span><BookOpen size={17}/><span>{s.bookTitle||'책 제목 미기록'}<small>{s.visitorNickname&&s.visitorNickname+' · '}{dateTime(s.startedAt)} · {s.pageReached!==undefined?`${s.pageReached}쪽까지${s.pagesRead===undefined?'':` · ${s.pagesRead}쪽 읽음`}`:s.pagesRead===undefined?'쪽수 미기록':`${s.pagesRead}쪽 읽음`}</small></span></span><strong>{clock(s.seconds)}</strong></div>)}</div>}</>}
    {modal==='profile'&&visitorKey&&<><form className="profile-form" onSubmit={e=>{
     e.preventDefault();
     const displayName=nickname.trim()||visitorNickname();
