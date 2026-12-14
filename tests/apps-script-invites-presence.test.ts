@@ -194,6 +194,37 @@ it('allows batch-approved signups and protects single-use password resets for ex
  expect(rpc('operator.removeAllowed',{studentId:'456'},op.token).ok).toBe(true);
  expect(rpc('auth.enter',{studentId:'456',name:'Bob',password:'password8'}).ok).toBe(true);
 });
+it('issues an eight-character reset code valid for 24 hours',()=>{
+ const {rpc,op,enter,now}=fixture();
+ enter('123','Alice');
+ const request={studentId:'123',name:'Alice',password:'replacement-pass'};
+ const first=rpc('operator.issueReset',{studentId:'123'},op.token).data;
+ expect(first.code).toMatch(/^[A-HJ-NP-Z2-9]{8}$/);
+ expect(first.expiresAt).toBe(1_000_000+86400000);
+ now(first.expiresAt-1);
+ expect(rpc('auth.enter',{...request,resetCode:first.code.toLowerCase()}).ok).toBe(true);
+ const second=rpc('operator.issueReset',{studentId:'123'},op.token).data;
+ now(second.expiresAt);
+ expect(rpc('auth.enter',{...request,resetCode:second.code}).error.code).toBe('RESET_INVALID');
+});
+it('edits only the owner’s page numbers and deletes only the selected finished record',()=>{
+ const {rpc,enter}=fixture();
+ const {token}=enter('123','Alice');
+ const other=enter('456','Bob');
+ const {state}=rpc('library.load',{},token).data;
+ const records=[{id:'first',pageReached:10},{id:'second',pageReached:30,pagesRead:20}].map((entry,index)=>({
+  ...entry,bookTitle:'한 권',startedAt:1000+index*10000,endedAt:2000+index*10000,seconds:1,day:'1970-01-01',
+ }));
+ expect(rpc('library.save',{personal:{...state,sessions:records},expectedRevision:0},token).ok).toBe(true);
+ expect(rpc('library.session.patch',{sessionId:'first',pageReached:15,expectedRevision:0},other.token).error.code).toBe('NOT_FOUND');
+ const edited=rpc('library.session.patch',{sessionId:'first',pageReached:15,expectedRevision:1},token).data;
+ expect(edited.sessions).toMatchObject([{id:'first',pageReached:15,seconds:1},{id:'second',pageReached:30,pagesRead:15}]);
+ expect(rpc('library.session.patch',{sessionId:'first',remove:true,expectedRevision:1},token).error.code).toBe('CONFLICT');
+ const deleted=rpc('library.session.patch',{sessionId:'first',remove:true,expectedRevision:2},token).data;
+ expect(deleted.sessions).toHaveLength(1);
+ expect(deleted.sessions[0].pagesRead).toBeUndefined();
+ expect(rpc('library.load',{},token).data.state.sessions).toEqual(deleted.sessions);
+});
 function fixture(){let now=1_000_000;const host=createMemoryHost({now:()=>now,crypto:{password:(p,s)=>passwordCrypto.hash(p+s),hash:passwordCrypto.hash}});const api=createBookmateBackend(host);api.setup_({name:'Owner',password:'owner-password'});const rpc=(action:string,payload:any={},token?:string)=>api.bookmate({action,payload,token}) as any;const op=rpc('auth.enter',{studentId:'20250105',name:'Owner',password:'owner-password'}).data;const invite=(studentId:string)=>rpc('invite.issue',{studentId},op.token).data?.code;const enter=(studentId:string,name:string,inviteCode=invite(studentId))=>rpc('auth.enter',{studentId,name,password:'password8',inviteCode}).data;return{api,host,rpc,op,invite,enter,now:(value:number)=>{now=value}}}
 it('allows no-code signup and validates legacy invites only when supplied',()=>{const {rpc,op,invite,enter,host}=fixture();expect(rpc('auth.enter',{studentId:'321',name:'Guest',password:'password8'}).ok).toBe(true);const code=invite('123');expect(typeof code).toBe('string');expect(JSON.stringify(host.inspect())).not.toContain(code);expect(rpc('auth.enter',{studentId:'456',name:'Bob',password:'password8',inviteCode:code}).error?.code).toBe('INVITE_INVALID');const a=enter('123','Alice',code);expect(a.member.studentId).toBe('123');expect(rpc('auth.enter',{studentId:'123',name:'Alice',password:'password8'}).ok).toBe(true);expect(rpc('invite.issue',{studentId:'789'},a.token).error?.code).toBe('FORBIDDEN');expect(rpc('invite.issue',{studentId:'123'},op.token).error?.code).toBe('ALREADY_REGISTERED');expect(rpc('invite.issue',{studentId:'20250105'},op.token).ok).toBe(false);expect(host.inspect()!.invites).toHaveLength(0)});
 it('expires invites and invalidates replacement codes',()=>{const {rpc,invite,now}=fixture();const old=invite('123'),replacement=invite('123');expect(rpc('auth.enter',{studentId:'123',name:'Alice',password:'password8',inviteCode:old}).error?.code).toBe('INVITE_INVALID');now(1_000_000+86400001);expect(rpc('auth.enter',{studentId:'123',name:'Alice',password:'password8',inviteCode:replacement}).error?.code).toBe('INVITE_INVALID')});

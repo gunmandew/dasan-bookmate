@@ -60,4 +60,14 @@ test('a visitor starts reading without login and keeps the completed record with
  await page.getByRole('button',{name:'독서 기록',exact:false}).click();
  await expect(page.getByTestId('session-record')).toContainText('방문자 독서');
  await expect(page.getByTestId('session-record')).toContainText('36쪽까지');
+ await page.getByRole('button',{name:'방문자 독서 쪽수 수정'}).click();
+ await page.getByLabel('마지막으로 읽은 쪽',{exact:true}).fill('40');
+ await page.getByRole('button',{name:'쪽수 저장'}).click();
+ await expect(page.getByTestId('session-record')).toContainText('40쪽까지');
+ await page.getByRole('button',{name:'방문자 독서 기록 삭제'}).click();
+ await page.getByRole('button',{name:'취소',exact:true}).click();
+ await expect(page.getByTestId('session-record')).toHaveCount(1);
+ await page.getByRole('button',{name:'방문자 독서 기록 삭제'}).click();
+ await page.getByRole('button',{name:'삭제 확인'}).click();
+ await expect(page.getByTestId('session-record')).toHaveCount(0);
 });

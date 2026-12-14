@@ -636,6 +636,35 @@ var BookmateGas = (() => {
   function seoulDay(time = Date.now()) {
     return new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit" }).format(time);
   }
+  var normalizeBookTitle = (value) => typeof value === "string" ? value.trim().slice(0, 200) || void 0 : void 0;
+  var validPagesRead = (value) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+
+  // src/reading.ts
+  function changeReadingRecord(sessions, id2, change) {
+    const target = sessions.find((session) => session.id === id2);
+    if (!target) return sessions;
+    const book = normalizeBookTitle(target.bookTitle);
+    const changed = sessions.flatMap((session) => {
+      if (session.id !== id2) return [session];
+      if ("remove" in change) return [];
+      return [{ ...session, pageReached: change.pageReached ?? void 0, pagesRead: void 0 }];
+    });
+    if (!book) return changed;
+    const updates = /* @__PURE__ */ new Map();
+    let previous;
+    const ordered = changed.filter((session) => normalizeBookTitle(session.bookTitle) === book).sort((a, b) => a.startedAt - b.startedAt);
+    for (const session of ordered) {
+      const page = session.pageReached;
+      if (validPagesRead(page)) {
+        if (session.startedAt >= target.startedAt) updates.set(session.id, {
+          ...session,
+          pagesRead: previous !== void 0 && page >= previous ? page - previous : void 0
+        });
+        previous = page;
+      }
+    }
+    return changed.map((session) => updates.get(session.id) ?? session);
+  }
 
   // src/exchange.ts
   var validMemoPage = (page) => typeof page === "number" && Number.isSafeInteger(page) && page >= 1 && page <= 1e5;
@@ -991,7 +1020,7 @@ var BookmateGas = (() => {
         if (account?.deletedAt !== void 0) fail("AUTH_INVALID", "\uC785\uC7A5\uD560 \uC218 \uC5C6\uC5B4\uC694. \uD559\uBC88\uACFC \uBE44\uBC00\uBC88\uD638\uB97C \uD655\uC778\uD558\uAC70\uB098 \uC6B4\uC601\uC790\uC5D0\uAC8C \uBB38\uC758\uD574 \uC8FC\uC138\uC694.");
         if (p.resetCode !== void 0) {
           const code = text(p.resetCode, 128, 1);
-          const reset = d.invites.find((i) => i.purpose === "reset" && i.studentId === sid && i.expiresAt > now && same(i.hash, crypto2.hash(code)));
+          const reset = d.invites.find((i) => i.purpose === "reset" && i.studentId === sid && i.expiresAt > now && (same(i.hash, crypto2.hash(code)) || same(i.hash, crypto2.hash(code.toUpperCase()))));
           if (!account || account.role !== "student" || account.name !== name || !reset) rejected2("RESET_INVALID", "\uD559\uBC88, \uC774\uB984, \uC7AC\uC124\uC815 \uCF54\uB4DC\uB97C \uD655\uC778\uD574 \uC8FC\uC138\uC694.");
           const target = account;
           target.salt = random(16);
@@ -1109,8 +1138,9 @@ var BookmateGas = (() => {
           operator(m);
           const sid = student(p.studentId);
           if (!d.members.some((a) => a.role === "student" && a.studentId === sid && a.deletedAt === void 0)) fail("NOT_FOUND", "\uAC00\uC785\uD55C \uD559\uC0DD \uD559\uBC88\uC744 \uD655\uC778\uD574 \uC8FC\uC138\uC694.");
-          const code = random(16);
-          const expiresAt = host.now() + 18e5;
+          const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+          const code = Array.from(host.randomBytes(8), (byte) => alphabet[byte % alphabet.length]).join("");
+          const expiresAt = host.now() + 864e5;
           d.invites = d.invites.filter((i) => i.expiresAt > host.now() && (i.studentId !== sid || i.purpose !== "reset"));
           d.invites.push({ studentId: sid, hash: crypto2.hash(code), expiresAt, purpose: "reset" });
           d.failures = d.failures.filter((f) => f.key !== crypto2.hash(sid));
@@ -1151,6 +1181,8 @@ var BookmateGas = (() => {
           return { posts: d.posts, guestbook: currentGuests(d), settings: d.settings };
         case "marathon.list":
           return marathonSnapshot(d, m);
+        case "library.session.patch":
+          return patchReading(d, m, p);
         case "library.save": {
           const previous = d.personal.find((x) => x.studentId === m.studentId);
           if (integer(p.expectedRevision, 0, Number.MAX_SAFE_INTEGER) !== (previous?.revision ?? 0)) fail("CONFLICT", "\uB2E4\uB978 \uCC3D\uC5D0\uC11C \uB3C5\uC11C \uAE30\uB85D\uC774 \uBC14\uB00C\uC5C8\uC5B4\uC694.");
@@ -1470,6 +1502,16 @@ var BookmateGas = (() => {
       };
       putPost(d, visitor, post, [], []);
     }
+    function patchReading(d, m, p, visitor = false) {
+      const row = d.personal.find((personal) => personal.studentId === m.studentId);
+      const sessionId = id(p.sessionId);
+      if (!visitor && integer(p.expectedRevision, 0, Number.MAX_SAFE_INTEGER) !== (row?.revision ?? 0)) fail("CONFLICT", "\uB2E4\uB978 \uCC3D\uC5D0\uC11C \uAE30\uB85D\uC774 \uBC14\uB00C\uC5C8\uC5B4\uC694. \uC0C8\uB85C\uACE0\uCE68\uD574 \uC8FC\uC138\uC694.");
+      if (!row || !row.state.sessions.some((session) => session.id === sessionId)) fail("NOT_FOUND", "\uD574\uB2F9 \uB3C5\uC11C \uAE30\uB85D\uC744 \uCC3E\uC744 \uC218 \uC5C6\uC5B4\uC694.");
+      const change = p.remove === true ? { remove: true } : { pageReached: p.pageReached === null ? null : integer(p.pageReached, 0, Number.MAX_SAFE_INTEGER) };
+      row.state.sessions = changeReadingRecord(row.state.sessions, sessionId, change);
+      row.revision++;
+      return { sessions: row.state.sessions, revision: row.revision };
+    }
     function visitorReading(d, p, save = false) {
       const actor = visitorIdentity(p);
       let row = d.personal.find((record) => record.studentId === actor.studentId);
@@ -1549,6 +1591,12 @@ var BookmateGas = (() => {
             if (recordVisitor(d, object(r.payload))) host.write(d);
             return { ok: true, data: null };
           }
+          if (r.action === "visitor.session.patch") {
+            const p = object(r.payload);
+            const data2 = patchReading(d, visitorIdentity(p), p, true);
+            host.write(d);
+            return { ok: true, data: data2 };
+          }
           if (r.action === "visitor.reading") return { ok: true, data: visitorReading(d, object(r.payload)) };
           if (r.action === "visitor.reading.save") return { ok: true, data: visitorReading(d, object(r.payload), true) };
           if (r.action === "visitor.post") return { ok: true, data: saveVisitorPost(d, object(r.payload)) };
@@ -1611,7 +1659,7 @@ var BookmateGas = (() => {
     return { bookmate: bookmate2, setup_: setup_2, resetPassword_: resetPassword_2 };
   }
   var READ_ACTIONS = /* @__PURE__ */ new Set(["post.likes", "operator.visitors", "operator.members", "presence.sync", "auth.current", "member.list", "library.load", "library.shared", "marathon.list", "operator.load", "comments.list", "photo.get", "report.collect"]);
-  var ACTIONS = /* @__PURE__ */ new Set(["visitor.photo", "post.likes", "post.like", "visitor.likes", "visitor.like", "operator.visitors", "visitor.track", "visitor.reading", "visitor.reading.save", "visitor.post", "visitor.marathon", "visitor.library", "visitor.guestbook", "visitor.presence", "operator.deleteMember", "operator.setMemberDeleted", "operator.members", "operator.allowStudents", "operator.removeAllowed", "operator.issueReset", "presence.sync", "invite.issue", "auth.enter", "auth.current", "auth.leave", "auth.password", "member.update", "member.list", "library.load", "library.shared", "marathon.list", "library.save", "operator.load", "operator.save", "cohort.join", "comments.list", "comments.add", "comments.remove", "comments.removeForPost", "photo.get", "report.collect"]);
+  var ACTIONS = /* @__PURE__ */ new Set(["library.session.patch", "visitor.session.patch", "visitor.photo", "post.likes", "post.like", "visitor.likes", "visitor.like", "operator.visitors", "visitor.track", "visitor.reading", "visitor.reading.save", "visitor.post", "visitor.marathon", "visitor.library", "visitor.guestbook", "visitor.presence", "operator.deleteMember", "operator.setMemberDeleted", "operator.members", "operator.allowStudents", "operator.removeAllowed", "operator.issueReset", "presence.sync", "invite.issue", "auth.enter", "auth.current", "auth.leave", "auth.password", "member.update", "member.list", "library.load", "library.shared", "marathon.list", "library.save", "operator.load", "operator.save", "cohort.join", "comments.list", "comments.add", "comments.remove", "comments.removeForPost", "photo.get", "report.collect"]);
   function photoMime(bytes) {
     if (bytes.length >= 8 && [137, 80, 78, 71, 13, 10, 26, 10].every((v, i) => bytes[i] === v)) return "image/png";
     if (bytes.length >= 3 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return "image/jpeg";

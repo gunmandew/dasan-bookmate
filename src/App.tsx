@@ -1,6 +1,6 @@
 import {COAT_COLORS} from './kori-colors';
 import {PasswordChange} from './PasswordChange';
-import {enterRemoteLibrary,remoteEnabled,remoteSavedPosts,remoteRpc,refreshRemoteShared,restoreRemoteLibrary} from './remote';
+import {enterRemoteLibrary,remoteEnabled,remoteSavedPosts,remoteRpc,patchRemoteReading,refreshRemoteShared,restoreRemoteLibrary} from './remote';
 import {syncRoomPresence} from './presence';
 import {initialCohortId,readingClubContext} from './cohort-books';
 import {finishReadingWithMemo} from './reading-end';
@@ -12,6 +12,8 @@ import {operatorRepository,DEFAULT_COHORT_ID,joinCohort,loadOperatorState,isOper
 import {MemberEntry} from './MemberEntry';
 import {authRepository,libraryRepository,type AuthInput,type Member} from './repositories';
 import {ReadingGarden} from './ReadingGarden';
+import {ReadingRecordsList} from './ReadingRecordsList';
+import {changeReadingRecord,type ReadingRecordChange} from './reading';
 import {MarathonPanel} from './MarathonPanel';
 import {normalizeGoalHours,weeklyMarathon,type MarathonSnapshot} from './marathon';
 import {marathonRepository} from './marathon-repository';
@@ -285,7 +287,25 @@ function LibraryApp({user,initial,initialSettings,onLogout,onMemberChange,visito
   finally{setGuestBusy(false)}
   return;
  }setState(s=>({...s,guestbook:[{id:crypto.randomUUID(),owner:'local',ownerId:user.studentId,author:s.profile.nickname,body:guest.trim(),createdAt:Date.now()},...s.guestbook]}));setGuest('');notify('저장했습니다.')}}><label>방명록 내용<textarea placeholder="오늘의 서재에 한마디를 남겨 주세요." value={guest} onChange={e=>setGuest(e.target.value)} required maxLength={300} rows={3} disabled={guestBusy}/></label><button className="primary" aria-label="방명록 남기기" disabled={guestBusy}>인사 남기기<ArrowRight size={15}/></button></form><div className="guest-list">{state.guestbook.map(g=><article key={g.id}><Leaf size={18}/><div><p>{g.body}</p><small>{g.ownerId===user.studentId?state.profile.nickname:g.author} · {dateTime(g.createdAt)}</small></div>{(operator||(g.owner==='local'&&g.ownerId===user.studentId))&&<button className="icon-button" aria-label={`방명록 삭제 ${g.body}`} onClick={()=>setState(s=>({...s,guestbook:s.guestbook.filter(x=>x.id!==g.id)}))}><Trash2 size={15}/></button>}</article>)}</div></>}
-   {modal==='records'&&<>{visitorKey&&<p className="fine-print">{remoteEnabled()?'방문자 기록은 서버에 저장되고, 이 브라우저에서 다시 볼 수 있어요.':'방문자 독서 기록은 이 브라우저에 저장됩니다.'}</p>}<p className="modal-description">{site.descriptions.records}</p><div className="record-stats"><div><Clock3 size={19}/><strong>{clock(total)}</strong><span>누적 독서 시간 · 오늘 {Math.floor(today/60)}분</span></div><div><BookOpen size={19}/><strong>{state.sessions.length}</strong><span>완료한 독서 세션</span></div></div>{reading&&<div className="inline-note">지금 읽고 있어요 · {clock(seconds)} · 종료하면 아래에 저장됩니다.</div>}<ReadingGarden sessions={state.sessions} active={reading?state.active:null} now={pendingEnd?.cutoff??now}/><h3 className="section-title">최근의 독서</h3>{!state.sessions.length?<div className="empty-state"><BookOpen size={35} strokeWidth={1}/><p>독서 기록이 없습니다.<br/></p></div>:<div className="sessions">{state.sessions.map(s=><div data-testid="session-record" key={s.id}><span><BookOpen size={17}/><span>{s.bookTitle||'책 제목 미기록'}<small>{s.visitorNickname&&s.visitorNickname+' · '}{dateTime(s.startedAt)} · {s.pageReached!==undefined?`${s.pageReached}쪽까지${s.pagesRead===undefined?'':` · ${s.pagesRead}쪽 읽음`}`:s.pagesRead===undefined?'쪽수 미기록':`${s.pagesRead}쪽 읽음`}</small></span></span><strong>{clock(s.seconds)}</strong></div>)}</div>}</>}
+   {modal==='records'&&<>{visitorKey&&<p className="fine-print">{remoteEnabled()?'방문자 기록은 서버에 저장되고, 이 브라우저에서 다시 볼 수 있어요.':'방문자 독서 기록은 이 브라우저에 저장됩니다.'}</p>}<p className="modal-description">{site.descriptions.records}</p><div className="record-stats"><div><Clock3 size={19}/><strong>{clock(total)}</strong><span>누적 독서 시간 · 오늘 {Math.floor(today/60)}분</span></div><div><BookOpen size={19}/><strong>{state.sessions.length}</strong><span>완료한 독서 세션</span></div></div>{reading&&<div className="inline-note">지금 읽고 있어요 · {clock(seconds)} · 종료하면 아래에 저장됩니다.</div>}<ReadingGarden sessions={state.sessions} active={reading?state.active:null} now={pendingEnd?.cutoff??now}/><h3 className="section-title">최근의 독서</h3>{!state.sessions.length?<div className="empty-state"><BookOpen size={35} strokeWidth={1}/><p>독서 기록이 없습니다.<br/></p></div>:<ReadingRecordsList sessions={state.sessions} onChange={async(session,change:ReadingRecordChange)=>{
+    const legacyVisitor=visitorKey&&session.studentId==='visitor';
+    if(remoteEnabled()&&!legacyVisitor){
+     const sessions=await patchRemoteReading(session.id,change,recordKey);
+     setState(s=>({...s,sessions:[...sessions,...(visitorKey?s.sessions.filter(record=>record.studentId==='visitor'):[])].sort((a,b)=>b.startedAt-a.startedAt)}));
+    }else if(visitorKey){
+     const saved=loadVisitorReading();
+     const sessions=changeReadingRecord(saved.sessions,session.id,change);
+     localStorage.setItem(VISITOR_READING,JSON.stringify({...saved,sessions}));
+     setState(s=>({...s,sessions:changeReadingRecord(s.sessions,session.id,change)}));
+    }else{
+     const current=stateRef.current;
+     const next={...current,sessions:changeReadingRecord(current.sessions,session.id,change)};
+     await libraryRepository.save(user.studentId,next,current);
+     setState(next);
+    }
+    setHallSnapshot(null);
+    notify('remove' in change?'독서 기록을 삭제했어요.':'쪽수를 수정했어요.');
+   }}/>}</>}
    {modal==='profile'&&visitorKey&&<><form className="profile-form" onSubmit={e=>{
     e.preventDefault();
     const displayName=nickname.trim()||visitorNickname();

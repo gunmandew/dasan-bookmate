@@ -1,3 +1,4 @@
+import type {ReadingRecordChange} from './reading';
 import type {AuthInput,Member} from './repositories';
 import type {State,Post,Guest} from './data';
 import type {OperatorState} from './operator';
@@ -52,6 +53,16 @@ export function restoreRemoteLibrary():Promise<EntrySnapshot|null>{
 }
 export const remoteAuth={async enter(input:AuthInput){if(!input.password)throw new Error('비밀번호를 입력해 주세요.');return acceptAuth(await remoteRpc<AuthReply>('auth.enter',input,true))},async current(){token=token||storedToken();if(!token)return null;try{member=await remoteRpc<RemoteMember>('auth.current');return member}catch(error){if(error instanceof RemoteError&&['AUTH_EXPIRED','UNAUTHORIZED'].includes(error.code))return null;throw error}},async leave(){return serialized(async()=>{if(requiresReload)throw new RemoteError('UNSAVED','저장되지 않은 변경 사항을 확인한 뒤 로그아웃해 주세요.');if(token||storedToken())await remoteRpc('auth.leave');clearSession()})},async update(nickname:string){return serialized(async()=>{member=await remoteRpc<RemoteMember>('member.update',{nickname});return member})},async password(oldPassword:string,newPassword:string){return serialized(async()=>{if(requiresReload)throw new RemoteError('UNSAVED','저장되지 않은 변경 사항을 먼저 확인해 주세요.');const reply=await remoteRpc<AuthReply>('auth.password',{oldPassword,newPassword});const previous=baseline;const previousRevision=revision;acceptAuth(reply);baseline=previous;revision=previousRevision;return reply.member})}};
 function serialized<T>(operation:()=>Promise<T>):Promise<T>{const result=queue.then(operation,operation);queue=result.catch(()=>{});return result}
+export function patchRemoteReading(sessionId:string,change:ReadingRecordChange,visitorKey?:string){
+ return serialized(async()=>{
+  if(!visitorKey&&requiresReload)throw new RemoteError('UNSAVED','저장 상태를 먼저 확인해 주세요.');
+  const reply=await remoteRpc<{sessions:State['sessions'];revision:number}>(
+   visitorKey?'visitor.session.patch':'library.session.patch',{sessionId,...change,visitorKey,expectedRevision:revision},!!visitorKey
+  );
+  if(!visitorKey&&baseline){baseline={...baseline,sessions:reply.sessions};revision=reply.revision}
+  return reply.sessions;
+ });
+}
 export function refreshRemoteShared(){
  return serialized(async()=>{
   if(requiresReload)throw new RemoteError('UNSAVED','저장 상태를 먼저 확인해 주세요.');

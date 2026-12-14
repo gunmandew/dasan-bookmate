@@ -80,7 +80,7 @@ export function StudentAccounts() {
     </table></div>}
     {issued&&<div role="status">
       <label>학번 {issued.studentId}의 재설정 코드<input readOnly value={issued.code} onFocus={event=>event.target.select()}/></label>
-      <p className="fine-print">30분 안에 한 번 사용할 수 있어요. 해당 학생에게 개인적으로 전달해 주세요.</p>
+      <p className="fine-print">발급 후 24시간 동안 한 번 사용할 수 있어요. 해당 학생에게 개인적으로 전달해 주세요.</p>
       <button className="outline" onClick={()=>void request(async()=>{
         await navigator.clipboard.writeText(issued.code);
         setStatus('재설정 코드를 복사했어요.');
