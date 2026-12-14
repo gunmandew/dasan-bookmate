@@ -10,6 +10,7 @@ test('a visitor can leave a greeting and keep an unfinished post through login',
  await page.getByLabel('2D 모드').check();
  await page.keyboard.press('Escape');
  await page.getByRole('button',{name:'프로필 설정'}).click();
+ await expect(page.getByLabel('방문자 닉네임')).toHaveValue(/.+ \d{2}$/);
  await page.getByLabel('방문자 닉네임').fill('책친구');
  await page.getByRole('button',{name:'닉네임 저장'}).click();
  await page.getByRole('button',{name:'방명록',exact:true}).click();

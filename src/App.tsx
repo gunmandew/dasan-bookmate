@@ -27,7 +27,18 @@ import type {LibraryScene,SceneOptions} from './scene';
 import {ImmersiveView,type ViewPanel} from './ImmersiveView';
 type Panel=ViewPanel|null;
 const VISITOR_NICKNAME='dasan-bookmate-visitor-nickname';
-function visitorNickname(){try{return localStorage.getItem(VISITOR_NICKNAME)?.slice(0,16)||'방문자'}catch{return '방문자'}}
+function visitorNickname(){
+ const prefixes=['다정한','느긋한','호기심 많은','부지런한','포근한','고요한'];
+ const names=['책갈피','책벌레','독서가','코리','책친구','서가 탐험가'];
+ const pick=(words:string[])=>words[Math.floor(Math.random()*words.length)];
+ const generated=pick(prefixes)+' '+pick(names)+' '+(10+Math.floor(Math.random()*90));
+ try{
+  const saved=localStorage.getItem(VISITOR_NICKNAME)?.trim().slice(0,16);
+  if(saved&&saved!=='방문자')return saved;
+  localStorage.setItem(VISITOR_NICKNAME,generated);
+ }catch{/* Use the generated name for this visit. */}
+ return generated;
+}
 type Entry={user:Member;initial:State;settings:OperatorState};
 type VisitorLibrary=Pick<State,'posts'|'guestbook'>&{settings:OperatorState};
 function createVisitorEntry(){
@@ -147,7 +158,7 @@ function LibraryApp({user,initial,initialSettings,onLogout,onMemberChange,visito
  useEffect(()=>{
   const scene=engine.current;
   if(!remoteEnabled()||twoD||!ready||tabOwner!=='owner'||!scene)return;
-  return syncRoomPresence(()=>scene.presencePose(),peers=>{scene.updatePeers(peers);setPeerCount(peers.length)},visitorKey);
+  return syncRoomPresence(()=>scene.presencePose(),peers=>{scene.updatePeers(peers);setPeerCount(peers.length)},visitorKey,()=>stateRef.current.profile.nickname);
  },[twoD,ready,tabOwner,visitorKey]);
  const requestEnd=useCallback((stand=false)=>{if(!stateRef.current.active)return;const cutoff=Date.now();setPendingEnd({cutoff,stand,recovery:false});setState(s=>s.active?{...s,active:{...s.active,lastSeenAt:cutoff}}:s);setReadingForm('end')},[]);
  const requestRecoveryEnd=useCallback(()=>{const active=stateRef.current.active;if(!active)return;const cutoff=Math.max(active.startedAt,Math.min(active.lastSeenAt??active.startedAt,Date.now()));setPendingEnd({cutoff,stand:false,recovery:true});setModal(null);setReadingForm('end')},[]);
@@ -234,7 +245,7 @@ function LibraryApp({user,initial,initialSettings,onLogout,onMemberChange,visito
    {modal==='records'&&<><p className="modal-description">{site.descriptions.records}</p><div className="record-stats"><div><Clock3 size={19}/><strong>{clock(total)}</strong><span>누적 독서 시간 · 오늘 {Math.floor(today/60)}분</span></div><div><BookOpen size={19}/><strong>{state.sessions.length}</strong><span>완료한 독서 세션</span></div></div>{reading&&<div className="inline-note">지금 읽고 있어요 · {clock(seconds)} · 종료하면 아래에 저장됩니다.</div>}<ReadingGarden sessions={state.sessions} active={reading?state.active:null} now={pendingEnd?.cutoff??now}/><h3 className="section-title">최근의 독서</h3>{!state.sessions.length?<div className="empty-state"><BookOpen size={35} strokeWidth={1}/><p>독서 기록이 없습니다.<br/></p></div>:<div className="sessions">{state.sessions.map(s=><div data-testid="session-record" key={s.id}><span><BookOpen size={17}/><span>{s.bookTitle||'책 제목 미기록'}<small>{dateTime(s.startedAt)} · {s.pageReached!==undefined?`${s.pageReached}쪽까지${s.pagesRead===undefined?'':` · ${s.pagesRead}쪽 읽음`}`:s.pagesRead===undefined?'쪽수 미기록':`${s.pagesRead}쪽 읽음`}</small></span></span><strong>{clock(s.seconds)}</strong></div>)}</div>}</>}
    {modal==='profile'&&visitorKey&&<><form className="profile-form" onSubmit={e=>{
     e.preventDefault();
-    const displayName=nickname.trim()||'방문자';
+    const displayName=nickname.trim()||visitorNickname();
     try{localStorage.setItem(VISITOR_NICKNAME,displayName)}catch{/* Keep the name for this visit. */}
     setState(s=>({...s,profile:{...s.profile,nickname:displayName}}));
     close();

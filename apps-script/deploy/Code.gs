@@ -1268,7 +1268,7 @@ var BookmateGas = (() => {
       } catch {
       }
       const live = cached.filter((row) => row && typeof row.accountId === "string" && row.expiresAt > host.now() && row.accountId !== m.studentId);
-      const peers = live.map((row) => visitor ? { ...row.peer, nickname: "\uC811\uC18D\uC790", bookTitle: "" } : row.peer);
+      const peers = live.map((row) => visitor ? { ...row.peer, nickname: row.accountId.startsWith("visitor-") ? row.peer.nickname : "\uC811\uC18D\uC790", bookTitle: "" } : row.peer);
       live.push({ accountId: m.studentId, expiresAt: host.now() + 45e3, peer });
       host.cachePut("bookmate-presence-v1", JSON.stringify(live.slice(-80)), 45);
       return peers;
@@ -1315,7 +1315,7 @@ var BookmateGas = (() => {
       const key = text(p.visitorKey, 36, 36);
       if (!/^[0-9a-f-]{36}$/.test(key)) fail("VALIDATION");
       const publicId = crypto2.hash("visitor:" + key).slice(0, 32);
-      return { studentId: "visitor-" + publicId, publicId, nickname: "\uBC29\uBB38\uC790", name: "\uBC29\uBB38\uC790", role: "student" };
+      return { studentId: "visitor-" + publicId, publicId, nickname: p.nickname === void 0 ? "\uBC29\uBB38\uC790" : text(p.nickname, 16) || "\uBC29\uBB38\uC790", name: "\uBC29\uBB38\uC790", role: "student" };
     }
     function publicLibrary(d) {
       const settings = initialSettings();

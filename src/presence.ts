@@ -13,7 +13,7 @@ export type Peer = PresencePose & {id: string; nickname: string};
 const REFRESH_MS = 1500;
 const BACKGROUND_MS = 3500;
 
-export function syncRoomPresence(readPose: () => PresencePose, show: (peers: Peer[]) => void, visitorKey?: string) {
+export function syncRoomPresence(readPose: () => PresencePose, show: (peers: Peer[]) => void, visitorKey?: string, visitorNickname?:()=>string) {
   let stopped = false;
   let busy = false;
   let delay = REFRESH_MS;
@@ -25,7 +25,7 @@ export function syncRoomPresence(readPose: () => PresencePose, show: (peers: Pee
     clearTimeout(timer);
     busy = true;
     try {
-      const peers = await remoteRpc<Peer[]>(visitorKey?'visitor.presence':'presence.sync', {...readPose(),visitorKey}, !!visitorKey);
+      const peers = await remoteRpc<Peer[]>(visitorKey?'visitor.presence':'presence.sync', {...readPose(),visitorKey,nickname:visitorKey?visitorNickname?.():undefined}, !!visitorKey);
       if (stopped) return;
       show(peers);
       delay = REFRESH_MS;

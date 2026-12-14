@@ -217,7 +217,7 @@ export function createBookmateBackend(host:BackendHost){
   const peer={id:m.publicId!,nickname:author(m),x,z,yaw,color,seatId,reading:p.reading,bookTitle:p.reading&&p.bookTitle!==undefined?text(p.bookTitle,200):''};
   let cached:any[]=[];try{const value=JSON.parse(host.cacheGet('bookmate-presence-v1')||'[]');if(Array.isArray(value))cached=value}catch{}
   const live=cached.filter(row=>row&&typeof row.accountId==='string'&&row.expiresAt>host.now()&&row.accountId!==m.studentId);
-  const peers=live.map(row=>visitor?{...row.peer,nickname:'접속자',bookTitle:''}:row.peer);live.push({accountId:m.studentId,expiresAt:host.now()+45000,peer});host.cachePut('bookmate-presence-v1',JSON.stringify(live.slice(-80)),45);return peers;
+  const peers=live.map(row=>visitor?{...row.peer,nickname:row.accountId.startsWith('visitor-')?row.peer.nickname:'접속자',bookTitle:''}:row.peer);live.push({accountId:m.studentId,expiresAt:host.now()+45000,peer});host.cachePut('bookmate-presence-v1',JSON.stringify(live.slice(-80)),45);return peers;
  }
  function presenceEpoch(){let epoch=host.cacheGet('bookmate-presence-epoch');if(!epoch){epoch=random();host.cachePut('bookmate-presence-epoch',epoch,21600)}return epoch}
  function removePresence(studentId:string){
@@ -239,7 +239,7 @@ export function createBookmateBackend(host:BackendHost){
   const key=text(p.visitorKey,36,36);
   if(!/^[0-9a-f-]{36}$/.test(key))fail('VALIDATION');
   const publicId=crypto.hash('visitor:'+key).slice(0,32);
-  return {studentId:'visitor-'+publicId,publicId,nickname:'방문자',name:'방문자',role:'student' as const};
+  return {studentId:'visitor-'+publicId,publicId,nickname:p.nickname===undefined?'방문자':text(p.nickname,16)||'방문자',name:'방문자',role:'student' as const};
  }
  function publicLibrary(d:Database){
   const settings=initialSettings();
