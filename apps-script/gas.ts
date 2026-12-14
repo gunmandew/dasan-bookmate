@@ -1,8 +1,8 @@
 import {createBookmateBackend,type BackendHost,type Database,passwordCrypto} from './backend';
 // Apps Script globals are provided by the V8 runtime, never by the browser bundle.
 declare const SpreadsheetApp:any,Sheets:any,PropertiesService:any,Session:any,LockService:any,Utilities:any,CacheService:any,DriveApp:any,HtmlService:any;
-const TABLES=['members','allowedStudents','invites','failures','personal','posts','guestbook','comments','requests','garbagePhotos','settings','tokens'] as const;
-export function encodeDatabaseRows(db:Database):[string,string,number,string][]{const rows:[string,string,number,string][]=[],counts:Record<string,number>={};for(const table of TABLES){const records=table==='settings'?[db.settings]:db[table];counts[table]=records.length;records.forEach((record,index)=>{const json=JSON.stringify(record),chunks=Math.ceil(json.length/35000);for(let i=0;i<chunks;i++)rows.push([table,`${index}/${chunks}`,i,json.slice(i*35000,(i+1)*35000)])})}return[['meta','0/1',0,JSON.stringify({version:1,counts})],...rows]}
+const TABLES=['members','allowedStudents','invites','failures','personal','posts','postLikes','guestbook','comments','requests','garbagePhotos','settings','tokens'] as const;
+export function encodeDatabaseRows(db:Database):[string,string,number,string][]{const rows:[string,string,number,string][]=[],counts:Record<string,number>={};for(const table of TABLES){const records=table==='settings'?[db.settings]:(db[table]??[]);counts[table]=records.length;records.forEach((record,index)=>{const json=JSON.stringify(record),chunks=Math.ceil(json.length/35000);for(let i=0;i<chunks;i++)rows.push([table,`${index}/${chunks}`,i,json.slice(i*35000,(i+1)*35000)])})}return[['meta','0/1',0,JSON.stringify({version:1,counts})],...rows]}
 export function decodeDatabaseRows(rows:unknown[][]):Database{
  const metadata=rows.find(row=>row[0]==='meta');
  if(!metadata||typeof metadata[3]!=='string')throw Error('Missing database manifest');
@@ -21,7 +21,7 @@ export function decodeDatabaseRows(rows:unknown[][]):Database{
  }
  const db:any={version:1};
  for(const table of TABLES){
-  const count=manifest.counts[table]??((table==='invites'||table==='allowedStudents')?0:undefined);
+  const count=manifest.counts[table]??((table==='invites'||table==='allowedStudents'||table==='postLikes')?0:undefined);
   if(!Number.isSafeInteger(count)||count<0)throw Error('Invalid record count');
   const records:unknown[]=[];
   for(let i=0;i<count;i++){

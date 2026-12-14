@@ -767,7 +767,7 @@ var BookmateGas = (() => {
     return { version: 1, revision: 0, defaultCohortId: "cohort-default", boardForm: normalizeBoardForm(void 0), site: { title: "\uB2E4\uC0B0\uC758 \uC11C\uC7AC", menus: { board: "\uAC8C\uC2DC\uD310", marathon: "\uBA85\uC608\uC758 \uC804\uB2F9", guest: "\uBC29\uBA85\uB85D", records: "\uB0B4 \uB3C5\uC11C \uAE30\uB85D", memos: "\uBA54\uBAA8 \uAD50\uD658" }, footer: "\uD568\uAED8 \uC77D\uB294 \uC2DC\uAC04", descriptions: { board: "\uD568\uAED8 \uC77D\uACE0 \uB098\uB220\uC694.", guest: "\uC778\uC0AC\uB97C \uB0A8\uACA8 \uC8FC\uC138\uC694.", records: "\uB0B4 \uB3C5\uC11C \uAE30\uB85D", marathon: "\uD568\uAED8 \uC77D\uB294 \uC2DC\uAC04" } }, cohorts: [{ id: "cohort-default", title: "\uB3C5\uC11C\uD074\uB7FD 1\uAE30", bookTitle: "", requiredWeeks: [1, 2, 3], participantIds: [], archived: false }] };
   }
   function emptyDb() {
-    return { version: 1, members: [], allowedStudents: [], invites: [], tokens: [], failures: [], personal: [], posts: [], guestbook: [], comments: [], requests: [], settings: initialSettings(), garbagePhotos: [] };
+    return { version: 1, members: [], allowedStudents: [], invites: [], tokens: [], failures: [], personal: [], posts: [], postLikes: [], guestbook: [], comments: [], requests: [], settings: initialSettings(), garbagePhotos: [] };
   }
   function emptyPersonal(m) {
     return { version: 1, profile: { studentId: m.studentId, name: m.name, nickname: author(m), color: m.initialCoat ?? DEFAULT_COAT }, posts: [], guestbook: [], sessions: [], active: null };
@@ -837,6 +837,7 @@ var BookmateGas = (() => {
       if (!d) fail("NOT_CONFIGURED", "\uC6B4\uC601\uC790\uAC00 \uC11C\uBC84 \uCD08\uAE30 \uC124\uC815\uC744 \uC644\uB8CC\uD574\uC57C \uD574\uC694.");
       const result = clone(d);
       result.invites ?? (result.invites = []);
+      result.postLikes ?? (result.postLikes = []);
       result.allowedStudents ?? (result.allowedStudents = []);
       for (const account of result.members) account.publicId ?? (account.publicId = crypto2.hash("bookmate-public:" + account.salt + ":" + account.studentId).slice(0, 32));
       (_a = result.settings).revision ?? (_a.revision = 0);
@@ -1018,6 +1019,10 @@ var BookmateGas = (() => {
       }
       const m = authenticate(d, r.token);
       switch (r.action) {
+        case "post.likes":
+          return postLikes(d, m);
+        case "post.like":
+          return setPostLike(d, m, p);
         case "operator.visitors":
           operator(m);
           return visitorStats(d);
@@ -1170,6 +1175,7 @@ var BookmateGas = (() => {
                 if (m.role !== "operator" && (post.type === "notice" || post.type === "prompt")) fail("FORBIDDEN");
                 cohort(d, cohortId(post), true);
                 removeComments(d, row2.id, deleted);
+                d.postLikes = d.postLikes.filter((like) => like.postId !== row2.id);
                 if (post.photoId) deleted.push(post.photoId);
               }
               rows.splice(rows.indexOf(row2), 1);
@@ -1333,7 +1339,16 @@ var BookmateGas = (() => {
       const settings = initialSettings();
       settings.site = d.settings.site;
       settings.defaultCohortId = d.settings.defaultCohortId;
-      settings.cohorts = d.settings.cohorts.map(({ id: id2, title, requiredWeeks, archived }) => ({ id: id2, title, requiredWeeks, archived, bookTitle: "", participantIds: [] }));
+      settings.cohorts = d.settings.cohorts.map(({ id: id2, title, requiredWeeks, archived, bookTitle, bookIsbn, bookCoverUrl }) => ({
+        id: id2,
+        title,
+        requiredWeeks,
+        archived,
+        bookTitle,
+        bookIsbn,
+        bookCoverUrl,
+        participantIds: []
+      }));
       const posts = d.posts.filter((p) => p.owner !== "sample" && p.publicNotice !== false).map((p) => ({
         id: p.id,
         cohortId: p.cohortId,
@@ -1348,7 +1363,8 @@ var BookmateGas = (() => {
         bookTitle: p.bookTitle,
         pageNumber: p.pageNumber,
         quote: p.quote,
-        bookIsbn: p.bookIsbn
+        bookIsbn: p.bookIsbn,
+        bookCoverUrl: p.bookCoverUrl
       }));
       const guestbook = d.guestbook.filter((g) => g.owner === "visitor").map(({ id: id2, body, createdAt, author: author2 }) => ({ id: id2, body, createdAt, owner: "public", author: author2 }));
       return { posts, guestbook, settings };
@@ -1366,6 +1382,33 @@ var BookmateGas = (() => {
       if (!visited) row.visitDays = [...(row.visitDays ?? []).filter((date) => date >= cutoff), day];
       if (wrote && !written) row.writeDays = [...(row.writeDays ?? []).filter((date) => date >= cutoff), day];
       return !visited || wrote && !written;
+    }
+    function likedPost(post, visitor) {
+      return post.type !== "memo" && post.owner !== "sample" && (!visitor || post.publicNotice !== false);
+    }
+    function voterId(d, m) {
+      const account = d.members.find((account2) => account2.studentId === m.studentId);
+      return crypto2.hash("post-like:" + (account?.publicId ?? m.studentId));
+    }
+    function likeSummary(voters, key) {
+      return { count: voters.length, liked: voters.includes(key) };
+    }
+    function postLikes(d, m, visitor = false) {
+      const visible = new Set(d.posts.filter((post) => likedPost(post, visitor)).map((post) => post.id));
+      const key = voterId(d, m);
+      return Object.fromEntries(d.postLikes.filter((row) => visible.has(row.postId)).map((row) => [row.postId, likeSummary(row.voters, key)]));
+    }
+    function setPostLike(d, m, input, visitor = false) {
+      const postId = id(input.postId), post = d.posts.find((post2) => post2.id === postId);
+      if (!post || !likedPost(post, visitor)) fail("NOT_FOUND", "\uAC8C\uC2DC\uAE00\uC744 \uCC3E\uC744 \uC218 \uC5C6\uC5B4\uC694.");
+      if (typeof input.liked !== "boolean") fail("VALIDATION");
+      const likes = d.postLikes;
+      const old = likes.find((row) => row.postId === postId);
+      const voters = old?.voters ?? [], key = voterId(d, m);
+      const next = input.liked ? [.../* @__PURE__ */ new Set([...voters, key])] : voters.filter((voter) => voter !== key);
+      if (old) old.voters = next;
+      else if (next.length) likes.push({ postId, voters: next });
+      return likeSummary(next, key);
     }
     function visitorStats(d) {
       const now = host.now();
@@ -1479,6 +1522,13 @@ var BookmateGas = (() => {
             return { ok: true, data: syncPresence(visitorIdentity(p), { ...p, reading: false, bookTitle: "" }, true) };
           }
           const d = getDb();
+          if (r.action === "visitor.likes" || r.action === "visitor.like") {
+            const p = object(r.payload), visitor = visitorIdentity(p);
+            if (r.action === "visitor.likes") return { ok: true, data: postLikes(d, visitor, true) };
+            const data2 = setPostLike(d, visitor, p, true);
+            host.write(d);
+            return { ok: true, data: data2 };
+          }
           if (r.action === "visitor.marathon") return { ok: true, data: marathonSnapshot(d) };
           if (r.action === "visitor.library") return { ok: true, data: publicLibrary(d) };
           if (r.action === "visitor.track") {
@@ -1546,8 +1596,8 @@ var BookmateGas = (() => {
     }
     return { bookmate: bookmate2, setup_: setup_2, resetPassword_: resetPassword_2 };
   }
-  var READ_ACTIONS = /* @__PURE__ */ new Set(["operator.visitors", "operator.members", "presence.sync", "auth.current", "member.list", "library.load", "library.shared", "marathon.list", "operator.load", "comments.list", "photo.get", "report.collect"]);
-  var ACTIONS = /* @__PURE__ */ new Set(["operator.visitors", "visitor.track", "visitor.reading", "visitor.reading.save", "visitor.post", "visitor.marathon", "visitor.library", "visitor.guestbook", "visitor.presence", "operator.deleteMember", "operator.setMemberDeleted", "operator.members", "operator.allowStudents", "operator.removeAllowed", "operator.issueReset", "presence.sync", "invite.issue", "auth.enter", "auth.current", "auth.leave", "auth.password", "member.update", "member.list", "library.load", "library.shared", "marathon.list", "library.save", "operator.load", "operator.save", "cohort.join", "comments.list", "comments.add", "comments.remove", "comments.removeForPost", "photo.get", "report.collect"]);
+  var READ_ACTIONS = /* @__PURE__ */ new Set(["post.likes", "operator.visitors", "operator.members", "presence.sync", "auth.current", "member.list", "library.load", "library.shared", "marathon.list", "operator.load", "comments.list", "photo.get", "report.collect"]);
+  var ACTIONS = /* @__PURE__ */ new Set(["post.likes", "post.like", "visitor.likes", "visitor.like", "operator.visitors", "visitor.track", "visitor.reading", "visitor.reading.save", "visitor.post", "visitor.marathon", "visitor.library", "visitor.guestbook", "visitor.presence", "operator.deleteMember", "operator.setMemberDeleted", "operator.members", "operator.allowStudents", "operator.removeAllowed", "operator.issueReset", "presence.sync", "invite.issue", "auth.enter", "auth.current", "auth.leave", "auth.password", "member.update", "member.list", "library.load", "library.shared", "marathon.list", "library.save", "operator.load", "operator.save", "cohort.join", "comments.list", "comments.add", "comments.remove", "comments.removeForPost", "photo.get", "report.collect"]);
   function photoMime(bytes) {
     if (bytes.length >= 8 && [137, 80, 78, 71, 13, 10, 26, 10].every((v, i) => bytes[i] === v)) return "image/png";
     if (bytes.length >= 3 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return "image/jpeg";
@@ -1556,11 +1606,11 @@ var BookmateGas = (() => {
   }
 
   // apps-script/gas.ts
-  var TABLES2 = ["members", "allowedStudents", "invites", "failures", "personal", "posts", "guestbook", "comments", "requests", "garbagePhotos", "settings", "tokens"];
+  var TABLES2 = ["members", "allowedStudents", "invites", "failures", "personal", "posts", "postLikes", "guestbook", "comments", "requests", "garbagePhotos", "settings", "tokens"];
   function encodeDatabaseRows(db) {
     const rows = [], counts = {};
     for (const table of TABLES2) {
-      const records = table === "settings" ? [db.settings] : db[table];
+      const records = table === "settings" ? [db.settings] : db[table] ?? [];
       counts[table] = records.length;
       records.forEach((record, index) => {
         const json = JSON.stringify(record), chunks = Math.ceil(json.length / 35e3);
@@ -1587,7 +1637,7 @@ var BookmateGas = (() => {
     }
     const db = { version: 1 };
     for (const table of TABLES2) {
-      const count = manifest.counts[table] ?? (table === "invites" || table === "allowedStudents" ? 0 : void 0);
+      const count = manifest.counts[table] ?? (table === "invites" || table === "allowedStudents" || table === "postLikes" ? 0 : void 0);
       if (!Number.isSafeInteger(count) || count < 0) throw Error("Invalid record count");
       const records = [];
       for (let i = 0; i < count; i++) {

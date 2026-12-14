@@ -28,6 +28,12 @@ test('a visitor can leave a greeting and publish a board post without login',asy
  await expect(page.getByRole('dialog',{name:'로그인하고 저장'})).toHaveCount(0);
  await expect(page.getByText('로그인 전에 쓴 독서 인증',{exact:true})).toBeVisible();
  await expect(page.getByText('책친구 ·', {exact:false})).toBeVisible();
+ const like=page.getByRole('button',{name:'좋아요',exact:true});
+ await like.click();
+ await expect(like).toHaveAttribute('aria-pressed','true');
+ await expect(like).toHaveText('1');
+ await like.click();
+ await expect(like).toHaveAttribute('aria-pressed','false');
 });
 
 test('a visitor starts reading without login and keeps the completed record without login',async({page})=>{

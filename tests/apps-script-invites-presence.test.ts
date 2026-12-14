@@ -1,5 +1,22 @@
 import {it,expect} from 'vitest';
 import {createBookmateBackend,createMemoryHost,passwordCrypto} from '../apps-script/backend';
+it('counts one reaction per visitor or account, and excludes private posts from visitor reactions',()=>{
+ const {rpc,op,enter}=fixture();
+ const {state}=rpc('library.load',{},op.token).data;
+ const publicPost={id:'public',type:'notice',week:0,title:'공지',body:'본문',publicNotice:true};
+ const privatePost={...publicPost,id:'private',publicNotice:false};
+ expect(rpc('library.save',{personal:state,expectedRevision:0,posts:{put:[publicPost,privatePost]}},op.token).ok).toBe(true);
+ const visitorKey='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa';
+ const input={visitorKey,postId:'public',liked:true};
+ expect(rpc('visitor.like',input).data).toEqual({count:1,liked:true});
+ expect(rpc('visitor.like',input).data).toEqual({count:1,liked:true});
+ expect(rpc('visitor.like',{...input,postId:'private'}).error.code).toBe('NOT_FOUND');
+ const student=enter('123','Student');
+ expect(rpc('post.like',{postId:'public',liked:true},student.token).data).toEqual({count:2,liked:true});
+ expect(rpc('visitor.like',{...input,liked:false}).data).toEqual({count:1,liked:false});
+ expect(rpc('visitor.likes',{visitorKey}).data).toEqual({public:{count:1,liked:false}});
+ expect(rpc('post.likes',{},student.token).data).toEqual({public:{count:1,liked:true}});
+});
 it('uploads a visitor session, publishes only its totals, and counts distinct visiting browsers',()=>{
  const {rpc,now}=fixture();
  const time=Date.parse('2026-12-14T02:00:00Z');
@@ -31,11 +48,12 @@ it('shows board posts and memos anonymously while respecting private settings',(
  expect(rpc('library.save',{personal:state,expectedRevision:0,posts:{put:[notice,privateNotice]}},op.token).ok).toBe(true);
  const db=host.inspect()!;
  db.posts.push({...db.posts[0],id:'old-notice',publicNotice:undefined});
+ Object.assign(db.settings.cohorts[0],{bookTitle:'선정 도서',bookIsbn:'9780140328721',bookCoverUrl:'https://example.com/cohort-cover.jpg'});
  host.write(db);
  const student=enter('123','Student');
  const studentState=rpc('library.load',{},student.token).data.state;
  const reading={...notice,id:'assignment',type:'reading',week:1};
- const memo={id:'memo',title:'',body:'독서 메모',bookTitle:'함께 읽는 책',quote:'인용문',pageNumber:12,week:1,type:'memo',scope:'library'};
+ const memo={id:'memo',title:'',body:'독서 메모',bookTitle:'함께 읽는 책',bookCoverUrl:'https://example.com/memo-cover.jpg',quote:'인용문',pageNumber:12,week:1,type:'memo',scope:'library'};
  expect(rpc('library.save',{personal:studentState,expectedRevision:0,posts:{put:[reading,memo]}},student.token).ok).toBe(true);
  const entry={visitorKey,id:'visitor-note',body:'반가워요',nickname:'책친구'};
  expect(rpc('visitor.guestbook',entry).ok).toBe(true);
@@ -44,8 +62,8 @@ it('shows board posts and memos anonymously while respecting private settings',(
  const library=rpc('visitor.library').data;
  expect(library.posts.map((p:{id:string})=>p.id)).toEqual(['open','old-notice','assignment','memo']);
  expect(library.posts.every((post:any)=>post.ownerId===undefined&&post.photoId===undefined)).toBe(true);
- expect(library.posts[3]).toMatchObject({author:'익명 독자',bookTitle:'함께 읽는 책',pageNumber:12,quote:'인용문'});
- expect(library.settings.cohorts[0].participantIds).toEqual([]);
+ expect(library.posts[3]).toMatchObject({author:'익명 독자',bookTitle:'함께 읽는 책',bookCoverUrl:memo.bookCoverUrl,pageNumber:12,quote:'인용문'});
+ expect(library.settings.cohorts[0]).toMatchObject({bookTitle:'선정 도서',bookIsbn:'9780140328721',bookCoverUrl:'https://example.com/cohort-cover.jpg',participantIds:[]});
  expect(library.guestbook[0]).toMatchObject({author:'책친구 · 방문자',body:entry.body});
  expect(library.guestbook[0].ownerId).toBeUndefined();
  expect(rpc('library.shared').error.code).toBe('AUTH_EXPIRED');
