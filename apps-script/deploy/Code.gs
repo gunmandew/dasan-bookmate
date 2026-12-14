@@ -672,8 +672,8 @@ var BookmateGas = (() => {
   var ALL_SEATS = [...SEATS, ...BEANBAGS];
   var STATIONS = [
     { id: "board", label: SITE.menus.board, x: 0, z: -7.4, rotation: 0, width: 5.6, depth: 0.4, approach: { x: 0, z: -6.1 } },
-    { id: "marathon", label: "\uBA85\uC608\uC758 \uC804\uB2F9", x: 4.8, z: -7.4, rotation: 0, width: 2.7, depth: 0.4, approach: { x: 4.8, z: -6.2 } },
-    { id: "memos", label: SITE.menus.memos, x: -8.35, z: -4.2, rotation: Math.PI / 2, width: 4.6, depth: 0.4, approach: { x: -7, z: -4.2 } },
+    { id: "marathon", label: "\uBA85\uC608\uC758 \uC804\uB2F9", x: -8.35, z: -4.2, rotation: Math.PI / 2, width: 3.5, depth: 0.4, approach: { x: -7, z: -4.2 } },
+    { id: "memos", label: SITE.menus.memos, x: 5.35, z: -7.4, rotation: 0, width: 4.6, depth: 0.4, approach: { x: 5.35, z: -6.2 } },
     { id: "guest", label: SITE.menus.guest, x: 10.8, z: 1.5, rotation: -Math.PI / 2, width: 1.5, depth: 1, approach: { x: 9.8, z: 1.5 } },
     { id: "records", label: SITE.menus.records, x: 11.7, z: 10.5, rotation: -Math.PI / 2, width: 1.5, depth: 1, approach: { x: 10.7, z: 10.5 } }
   ];
@@ -840,6 +840,7 @@ var BookmateGas = (() => {
       result.allowedStudents ?? (result.allowedStudents = []);
       for (const account of result.members) account.publicId ?? (account.publicId = crypto2.hash("bookmate-public:" + account.salt + ":" + account.studentId).slice(0, 32));
       (_a = result.settings).revision ?? (_a.revision = 0);
+      for (const post of result.posts) if (post.type === "notice" && post.ownerId === reserved && post.publicNotice === void 0) post.publicNotice = true;
       if (["\uB3C5\uC11C\uB9C8\uB77C\uD1A4", "\uB3C5\uC11C \uB9C8\uB77C\uD1A4"].includes(result.settings.site.menus.marathon)) result.settings.site.menus.marathon = "\uBA85\uC608\uC758 \uC804\uB2F9";
       return result;
     };
@@ -911,7 +912,7 @@ var BookmateGas = (() => {
       else if (old && old.scope !== "library" && m.role !== "operator") fail("FORBIDDEN");
       const p = { id: pid, owner: old?.owner ?? "local", ownerId: old?.ownerId ?? m.studentId, author: old?.author ?? author(m), type, title: text(v.title, 300), body: text(v.body, 1e4, 1), week: integer(v.week, 0, 12), createdAt: old?.createdAt ?? host.now(), cohortId: cid, revision: revision + 1 };
       if (scope) p.scope = scope;
-      if (type === "notice" && m.role === "operator" && v.publicNotice === true) p.publicNotice = true;
+      if (type === "notice" && m.role === "operator") p.publicNotice = v.publicNotice === true;
       for (const k of ["bookTitle", "quote", "bookIsbn", "koriId"]) if (v[k] !== void 0) p[k] = text(v[k], k === "quote" || k === "bookTitle" ? 200 : 120);
       if (v.bookCoverUrl !== void 0) p.bookCoverUrl = safeUrl(v.bookCoverUrl);
       if (v.pageNumber !== void 0) p.pageNumber = integer(v.pageNumber, 0, 1e7);
@@ -1140,14 +1141,8 @@ var BookmateGas = (() => {
           return stateFor(d, m);
         case "library.shared":
           return { posts: d.posts, guestbook: currentGuests(d), settings: d.settings };
-        case "marathon.list": {
-          const asOf = host.now(), week = seoulWeek(asOf);
-          const rows = d.members.filter((member2) => member2.role === "student" && member2.deletedAt === void 0).map((member2) => {
-            const personal = d.personal.find((row) => row.studentId === member2.studentId)?.state;
-            return { id: member2.studentId === m.studentId ? "local" : member2.publicId, nickname: author(member2), koriId: personal?.profile.koriId, seconds: weeklyReadingSeconds(personal?.sessions ?? [], personal?.active ?? null, asOf, { capActiveAtCheckpoint: true }), isMe: member2.studentId === m.studentId };
-          }).sort((a, b) => b.seconds - a.seconds || a.id.localeCompare(b.id));
-          return { rows, startDay: week.startDay, endDay: week.endDay, asOf };
-        }
+        case "marathon.list":
+          return marathonSnapshot(d, m);
         case "library.save": {
           const previous = d.personal.find((x) => x.studentId === m.studentId);
           if (integer(p.expectedRevision, 0, Number.MAX_SAFE_INTEGER) !== (previous?.revision ?? 0)) fail("CONFLICT", "\uB2E4\uB978 \uCC3D\uC5D0\uC11C \uB3C5\uC11C \uAE30\uB85D\uC774 \uBC14\uB00C\uC5C8\uC5B4\uC694.");
@@ -1317,6 +1312,14 @@ var BookmateGas = (() => {
       const publicId = crypto2.hash("visitor:" + key).slice(0, 32);
       return { studentId: "visitor-" + publicId, publicId, nickname: p.nickname === void 0 ? "\uBC29\uBB38\uC790" : text(p.nickname, 16) || "\uBC29\uBB38\uC790", name: "\uBC29\uBB38\uC790", role: "student" };
     }
+    function marathonSnapshot(d, m) {
+      const asOf = host.now(), week = seoulWeek(asOf);
+      const rows = d.members.filter((member2) => member2.role === "student" && member2.deletedAt === void 0).map((member2) => {
+        const personal = d.personal.find((row) => row.studentId === member2.studentId)?.state;
+        return { id: member2.studentId === m?.studentId ? "local" : member2.publicId, nickname: author(member2), koriId: personal?.profile.koriId, seconds: weeklyReadingSeconds(personal?.sessions ?? [], personal?.active ?? null, asOf, { capActiveAtCheckpoint: true }), isMe: member2.studentId === m?.studentId };
+      }).sort((a, b) => b.seconds - a.seconds || a.id.localeCompare(b.id));
+      return { rows: m ? rows : rows.filter((row) => row.seconds > 0).map((row, index) => ({ id: String(index + 1), nickname: "\uB3C5\uC790 " + (index + 1), seconds: row.seconds, isMe: false })), startDay: week.startDay, endDay: week.endDay, asOf };
+    }
     function publicLibrary(d) {
       const settings = initialSettings();
       settings.site = d.settings.site;
@@ -1375,6 +1378,7 @@ var BookmateGas = (() => {
             return { ok: true, data: syncPresence(visitorIdentity(p), { ...p, reading: false, bookTitle: "" }, true) };
           }
           const d = getDb();
+          if (r.action === "visitor.marathon") return { ok: true, data: marathonSnapshot(d) };
           if (r.action === "visitor.library") return { ok: true, data: publicLibrary(d) };
           if (r.action === "visitor.guestbook") return { ok: true, data: visit(d, object(r.payload)) };
           const actor = r.action === "auth.enter" ? void 0 : authenticate(d, r.token), data = publicResponse(d, dispatch(d, r, uploaded, deleted), actor);
@@ -1435,7 +1439,7 @@ var BookmateGas = (() => {
     return { bookmate: bookmate2, setup_: setup_2, resetPassword_: resetPassword_2 };
   }
   var READ_ACTIONS = /* @__PURE__ */ new Set(["operator.members", "presence.sync", "auth.current", "member.list", "library.load", "library.shared", "marathon.list", "operator.load", "comments.list", "photo.get", "report.collect"]);
-  var ACTIONS = /* @__PURE__ */ new Set(["visitor.library", "visitor.guestbook", "visitor.presence", "operator.deleteMember", "operator.setMemberDeleted", "operator.members", "operator.allowStudents", "operator.removeAllowed", "operator.issueReset", "presence.sync", "invite.issue", "auth.enter", "auth.current", "auth.leave", "auth.password", "member.update", "member.list", "library.load", "library.shared", "marathon.list", "library.save", "operator.load", "operator.save", "cohort.join", "comments.list", "comments.add", "comments.remove", "comments.removeForPost", "photo.get", "report.collect"]);
+  var ACTIONS = /* @__PURE__ */ new Set(["visitor.marathon", "visitor.library", "visitor.guestbook", "visitor.presence", "operator.deleteMember", "operator.setMemberDeleted", "operator.members", "operator.allowStudents", "operator.removeAllowed", "operator.issueReset", "presence.sync", "invite.issue", "auth.enter", "auth.current", "auth.leave", "auth.password", "member.update", "member.list", "library.load", "library.shared", "marathon.list", "library.save", "operator.load", "operator.save", "cohort.join", "comments.list", "comments.add", "comments.remove", "comments.removeForPost", "photo.get", "report.collect"]);
   function photoMime(bytes) {
     if (bytes.length >= 8 && [137, 80, 78, 71, 13, 10, 26, 10].every((v, i) => bytes[i] === v)) return "image/png";
     if (bytes.length >= 3 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return "image/jpeg";

@@ -1,12 +1,15 @@
 import {it,expect} from 'vitest';
 import {createBookmateBackend,createMemoryHost,passwordCrypto} from '../apps-script/backend';
 it('shows only explicitly public notices and anonymous guest entries to visitors',()=>{
- const {rpc,op,enter}=fixture();
+ const {rpc,op,enter,host}=fixture();
  const visitorKey='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa';
  const {state}=rpc('library.load',{},op.token).data;
  const notice={id:'open',type:'notice',title:'공개 안내',body:'Welcome',week:0,publicNotice:true};
  const privateNotice={...notice,id:'private',publicNotice:false};
  expect(rpc('library.save',{personal:state,expectedRevision:0,posts:{put:[notice,privateNotice]}},op.token).ok).toBe(true);
+ const db=host.inspect()!;
+ db.posts.push({...db.posts[0],id:'old-notice',publicNotice:undefined});
+ host.write(db);
  const student=enter('123','Student');
  const studentState=rpc('library.load',{},student.token).data.state;
  const reading={...notice,id:'assignment',type:'reading',week:1};
@@ -16,7 +19,7 @@ it('shows only explicitly public notices and anonymous guest entries to visitors
  expect(rpc('visitor.guestbook',entry).data).toHaveLength(1);
  expect(rpc('visitor.guestbook',{...entry,id:'spam'}).error.code).toBe('THROTTLED');
  const library=rpc('visitor.library').data;
- expect(library.posts.map((p:{id:string})=>p.id)).toEqual(['open']);
+ expect(library.posts.map((p:{id:string})=>p.id)).toEqual(['open','old-notice']);
  expect(library.posts[0].ownerId).toBeUndefined();
  expect(library.settings.cohorts[0].participantIds).toEqual([]);
  expect(library.guestbook[0]).toMatchObject({author:'책친구 · 방문자',body:entry.body});

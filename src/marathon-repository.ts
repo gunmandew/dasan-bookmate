@@ -23,4 +23,4 @@ export function localMarathonSnapshot(now=Date.now()):MarathonSnapshot{
  const {startDay,endDay}=seoulWeek(now);return{rows:sortMarathonRows(rows),startDay,endDay,asOf:now};
 }
 
-export const marathonRepository={async list():Promise<MarathonSnapshot>{return remoteEnabled()?remoteRpc<MarathonSnapshot>('marathon.list'):localMarathonSnapshot()}};
+export const marathonRepository={async list(visitor=false):Promise<MarathonSnapshot>{if(remoteEnabled())return remoteRpc<MarathonSnapshot>(visitor?'visitor.marathon':'marathon.list',{},visitor);const snapshot=localMarathonSnapshot();return visitor?{...snapshot,rows:[]}:snapshot}};
