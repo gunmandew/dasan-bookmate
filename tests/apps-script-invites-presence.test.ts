@@ -11,10 +11,33 @@ it('replaces a visitor pose on reload and clears visitors that leave or stop rep
  expect(rpc('visitor.presence.leave',{visitorKey}).ok).toBe(true);
  expect(rpc('presence.sync',pose,member.token).data).toEqual([]);
  rpc('visitor.presence',{...pose,visitorKey});
- now(1_015_001);
+ now(1_010_001);
  expect(rpc('presence.sync',pose,member.token).data).toEqual([]);
  expect(rpc('auth.leave',{},member.token).ok).toBe(true);
  expect(rpc('visitor.presence',{...pose,visitorKey}).data).toEqual([]);
+});
+it('closes only the departing browser lease and rejects late heartbeats',()=>{
+ const {rpc,enter,now}=fixture();
+ const member=enter('123','Reader');
+ const visitorKey='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa';
+ const oldLease='bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb';
+ const newLease='cccccccc-cccc-4ccc-cccc-cccccccccccc';
+ const pose={x:1,z:2,yaw:0,color:'#344d81',seatId:null,reading:false,bookTitle:''};
+ const visitor={...pose,visitorKey};
+ rpc('presence.sync',{...pose,leaseId:oldLease},member.token);
+ now(1_007_000);
+ expect(rpc('visitor.presence',visitor).data).toMatchObject([{remainingMs:3000}]);
+ expect(rpc('presence.leave',{leaseId:oldLease}).ok).toBe(true);
+ rpc('presence.sync',{...pose,leaseId:oldLease},member.token);
+ expect(rpc('visitor.presence',visitor).data).toEqual([]);
+ rpc('presence.sync',{...pose,leaseId:newLease},member.token);
+ rpc('presence.leave',{leaseId:oldLease});
+ expect(rpc('visitor.presence',visitor).data).toHaveLength(1);
+ rpc('visitor.presence',{...visitor,leaseId:oldLease});
+ expect(rpc('presence.sync',{...pose,leaseId:newLease},member.token).data).toHaveLength(1);
+ rpc('visitor.presence',{...visitor,leaseId:'dddddddd-dddd-4ddd-dddd-dddddddddddd'});
+ rpc('presence.leave',{leaseId:'dddddddd-dddd-4ddd-dddd-dddddddddddd'});
+ expect(rpc('presence.sync',{...pose,leaseId:newLease},member.token).data).toEqual([]);
 });
 it('lets only operators set a memo ISBN and preserves existing ISBNs on member edits',()=>{
  const {rpc,op,enter,host}=fixture();

@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {pickMemoPreview} from './memo-preview';
 import type {Post} from './data';
 import {normalizeGoalHours,type MarathonRow} from './marathon';
 import {clock,STATIONS} from './core';
@@ -9,13 +10,13 @@ function lines(c:CanvasRenderingContext2D,text:string,x:number,y:number,width:nu
  let line='',row=0;for(const char of text.replace(/\s+/g,' ')){if(c.measureText(line+char).width>width){c.fillText(row===max-1?line.slice(0,-1)+'…':line,x,y+row*lineHeight);line='';row++;if(row>=max)return}line+=char}if(line)c.fillText(line,x,y+row*lineHeight);
 }
 export class FrontBoards{
- private surfaces:{id:string;canvas:HTMLCanvasElement;texture:T.CanvasTexture;plane:T.Mesh<T.PlaneGeometry,T.MeshBasicMaterial>}[]=[];private keys:string[]=[];
+ private surfaces:{id:string;canvas:HTMLCanvasElement;texture:T.CanvasTexture;plane:T.Mesh<T.PlaneGeometry,T.MeshBasicMaterial>}[]=[];private keys:string[]=[];private memoSeed=crypto.randomUUID();
  constructor(scene:T.Scene){for(const id of ['board','memos','marathon']){const station=STATIONS.find(s=>s.id===id)!;const canvas=document.createElement('canvas');canvas.width=id==='marathon'?900:1600;canvas.height=id==='marathon'?1180:960;const texture=new T.CanvasTexture(canvas);texture.colorSpace=T.SRGBColorSpace;texture.anisotropy=4;
  const width=station.width-.35;
  const plane=new T.Mesh(new T.PlaneGeometry(width,3.15),new T.MeshBasicMaterial({map:texture,toneMapped:false}));plane.rotation.y=station.rotation;plane.position.set(station.x+Math.sin(station.rotation)*.18,2.85,station.z+Math.cos(station.rotation)*.18);scene.add(plane);this.surfaces.push({id,canvas,texture,plane})}}
  update(content:FrontBoardContent){
  const fontReady=document.fonts?.check('400 16px Pretendard','도서관')&&document.fonts?.check('700 16px Pretendard','도서관');
- const memos=(content.memoPosts??content.posts).filter(p=>p.type==='memo'&&p.owner!=='sample').sort((a,b)=>b.createdAt-a.createdAt).slice(0,4);
+ const memos=pickMemoPreview(content.memoPosts??content.posts,undefined,this.memoSeed);
  const keys=[JSON.stringify([fontReady,content.posts,content.site?.menus.board,content.cohortTitle]),JSON.stringify([fontReady,memos,content.site?.menus.memos]),JSON.stringify([fontReady,content.nickname,content.seconds,content.goalHours,content.site?.menus.marathon,content.rankingRows,content.rankingLoaded])];
  this.surfaces.forEach(({id,canvas,texture},i)=>{if(keys[i]===this.keys[i])return;this.keys[i]=keys[i];const c=canvas.getContext('2d')!;if(id==='marathon'){this.drawHall(c,content);texture.needsUpdate=true;return}c.fillStyle=id==='board'?'#3c5245':'#b48b59';c.fillRect(0,0,1600,960);
  c.fillStyle=id==='board'?'#e7d9b5':'#493f2f';c.font='24px "Pretendard","Malgun Gothic",sans-serif';lines(c,id==='board'?content.cohortTitle||'DASAN BOOKMATE':id==='memos'?'NOTES FROM OUR BOOKS':'READING MARATHON',80,75,1440,28,1);c.font='bold 66px "Pretendard","Malgun Gothic",sans-serif';
@@ -27,7 +28,7 @@ export class FrontBoards{
  c.fillStyle='#decda7';c.font='27px "Pretendard","Malgun Gothic",sans-serif';c.fillText('가까이 다가가 E · 게시판 열기',80,925);
  }else if(id==='memos'){
  if(!memos.length){c.fillStyle='#f5e8b7';c.fillRect(390,290,820,430);c.fillStyle='#65583b';c.font='38px "Pretendard","Malgun Gothic",sans-serif';c.fillText('책에서 만난 생각을',470,430);c.fillText('이곳에 모아 보세요.',470,490);c.font='27px "Pretendard","Malgun Gothic",sans-serif';c.fillText('책상 위 메모지를 눌러 남길 수 있어요.',470,600)}
- for(const [index,p]of memos.entries()){const x=70+index%2*750,y=225+Math.floor(index/2)*320;c.fillStyle=['#f5e7a5','#e7e8c3','#edcfaf','#e5dfb4'][index];c.fillRect(x,y,710,292);c.fillStyle='#9c684e';c.fillRect(x+337,y+14,36,12);c.fillStyle='#524d36';c.font='bold 32px "Pretendard","Malgun Gothic",sans-serif';lines(c,p.bookTitle||p.title,x+30,y+62,650,38,1);c.font='28px "Pretendard","Malgun Gothic",sans-serif';lines(c,p.body,x+30,y+116,650,36,3);c.fillStyle='#7b7051';c.font='24px "Pretendard","Malgun Gothic",sans-serif';lines(c,`${p.author}${p.pageNumber!==undefined?` · ${p.pageNumber}쪽`:''}`,x+30,y+263,650,28,1)}
+ for(const [index,p]of memos.entries()){const x=70+index%3*490,y=225+Math.floor(index/3)*320;c.fillStyle=['#f5e7a5','#e7e8c3','#edcfaf','#e5dfb4','#edd9a6','#e2dcca'][index];c.fillRect(x,y,460,292);c.fillStyle='#9c684e';c.fillRect(x+212,y+14,36,12);c.fillStyle='#524d36';c.font='bold 32px "Pretendard","Malgun Gothic",sans-serif';lines(c,p.bookTitle||p.title,x+24,y+62,412,38,1);c.font='28px "Pretendard","Malgun Gothic",sans-serif';lines(c,p.body,x+24,y+116,412,36,3);c.fillStyle='#7b7051';c.font='24px "Pretendard","Malgun Gothic",sans-serif';lines(c,`${p.author}${p.pageNumber!==undefined?` · ${p.pageNumber}쪽`:''}`,x+24,y+263,412,28,1)}
  c.fillStyle='#493f2f';c.font='27px "Pretendard","Malgun Gothic",sans-serif';c.fillText('가까이 다가가 E · 책 속 메모 열기',80,925);
  }texture.needsUpdate=true});
  }

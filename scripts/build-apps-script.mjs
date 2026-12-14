@@ -6,7 +6,7 @@ const requested=process.env.BOOKMATE_ASSET_BASE||'https://gunmandew.github.io/da
 const page=await readFile(resolve(root,'dist/index.html'),'utf8');if(!page.includes('type="module"'))throw Error('Run npm run build first');
 await mkdir(output,{recursive:true});
 const bundle=await build({entryPoints:[resolve(root,'apps-script/gas.ts')],bundle:true,format:'iife',globalName:'BookmateGas',target:'es2020',platform:'neutral',write:false,minify:false,legalComments:'inline'});
-const wrappers='\nfunction bookmate(request){return BookmateGas.bookmate(request)}\nfunction doGet(){return BookmateGas.doGet()}\nfunction setupBookmate_(){return BookmateGas.setup_()}\nfunction resetStudentPassword_(){return BookmateGas.resetPassword_()}\nfunction initializeBookmate(){return setupBookmate_()}\nfunction resetStudentPassword(){return resetStudentPassword_()}\n';
+const wrappers='\nfunction bookmate(request){return BookmateGas.bookmate(request)}\nfunction doGet(){return BookmateGas.doGet()}\nfunction doPost(event){return BookmateGas.doPost(event)}\nfunction setupBookmate_(){return BookmateGas.setup_()}\nfunction resetStudentPassword_(){return BookmateGas.resetPassword_()}\nfunction initializeBookmate(){return setupBookmate_()}\nfunction resetStudentPassword(){return resetStudentPassword_()}\n';
 await writeFile(resolve(output,'Code.gs'),bundle.outputFiles[0].text+wrappers);
 const shell=page.replace('<head>',`<head><base href="${assetBase}" target="_top"><script>window.__BOOKMATE_REMOTE__=true;</script>`);
 await writeFile(resolve(output,'Index.html'),shell);await copyFile(resolve(root,'apps-script/appsscript.json'),resolve(output,'appsscript.json'));

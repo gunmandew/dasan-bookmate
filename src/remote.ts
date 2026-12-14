@@ -5,7 +5,7 @@ import type {OperatorState} from './operator';
 export type RemoteMember=Member&{role:'student'|'operator'};
 type Reply<T>={ok:true;data:T}|{ok:false;error:{code:string;message:string}};
 type Runner={withSuccessHandler(fn:(reply:Reply<unknown>)=>void):Runner;withFailureHandler(fn:(error:unknown)=>void):Runner;bookmate(request:unknown):void};
-declare global{interface Window{__BOOKMATE_REMOTE__?:boolean;google?:{script:{run:Runner}}}}
+declare global{interface Window{__BOOKMATE_REMOTE__?:boolean;__BOOKMATE_WEB_APP_URL__?:string;google?:{script:{run:Runner}}}}
 const TOKEN_KEY='dasan-bookmate-remote-session-v1';let token='',member:RemoteMember|null=null,settings:OperatorState|undefined,baseline:State|undefined,revision=0;let requiresReload=false;let queue:Promise<unknown>=Promise.resolve();const writtenVersions=new Map<string,number>();
 export const remoteEnabled=()=>typeof window!=='undefined'&&window.__BOOKMATE_REMOTE__===true;
 export const remoteMember=()=>member;

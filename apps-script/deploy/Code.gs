@@ -27,6 +27,7 @@ var BookmateGas = (() => {
     createGasHost_: () => createGasHost_,
     decodeDatabaseRows: () => decodeDatabaseRows,
     doGet: () => doGet,
+    doPost: () => doPost,
     encodeDatabaseRows: () => encodeDatabaseRows,
     resetPassword_: () => resetPassword_,
     setup_: () => setup_
@@ -1290,7 +1291,34 @@ var BookmateGas = (() => {
           fail("UNKNOWN_ACTION", "\uC9C0\uC6D0\uD558\uC9C0 \uC54A\uB294 \uC694\uCCAD\uC774\uC5D0\uC694.");
       }
     }
+    const presenceTtl = 1e4, presenceCache = "bookmate-presence-v1";
+    function livePresence(now) {
+      try {
+        const cached = JSON.parse(host.cacheGet(presenceCache) || "[]");
+        if (Array.isArray(cached)) return cached.filter((row) => row && typeof row.accountId === "string" && row.expiresAt > now);
+      } catch {
+      }
+      return [];
+    }
+    function writePresence(rows) {
+      host.cachePut(presenceCache, JSON.stringify(rows.slice(-80)), presenceTtl / 1e3);
+    }
+    function presenceLease(value) {
+      if (typeof value !== "string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value)) fail("VALIDATION");
+      return value;
+    }
+    const closedPresenceKey = (leaseId) => "bookmate-presence-closed:" + leaseId;
+    function closePresence(leaseId) {
+      const rows = livePresence(host.now());
+      const remaining = rows.filter((row) => row.leaseId !== leaseId);
+      if (remaining.length === rows.length) return;
+      host.cachePut(closedPresenceKey(leaseId), "1", 60);
+      writePresence(remaining);
+    }
     function syncPresence(m, p, visitor = false) {
+      const leaseId = p.leaseId === void 0 ? void 0 : presenceLease(p.leaseId);
+      const now = host.now(), rows = livePresence(now);
+      if (leaseId && !rows.some((row) => row.accountId === m.studentId && row.leaseId === leaseId) && host.cacheGet(closedPresenceKey(leaseId))) return [];
       const finite = (v, min, max) => {
         if (typeof v !== "number" || !Number.isFinite(v) || v < min || v > max) fail("VALIDATION");
         return v;
@@ -1300,16 +1328,9 @@ var BookmateGas = (() => {
       const color = validCoatColor(p.color) ? p.color : DEFAULT_COAT, seatId = p.seatId === null || p.seatId === void 0 ? null : text(p.seatId, 40);
       if (seatId && !/^(?:[1-6]-[1-4]|beanbag-[1-4])$/.test(seatId)) fail("VALIDATION");
       const peer = { id: m.publicId, nickname: author(m), x, z, yaw, color, seatId, reading: p.reading, bookTitle: p.reading && p.bookTitle !== void 0 ? text(p.bookTitle, 200) : "" };
-      let cached = [];
-      try {
-        const value = JSON.parse(host.cacheGet("bookmate-presence-v1") || "[]");
-        if (Array.isArray(value)) cached = value;
-      } catch {
-      }
-      const live = cached.filter((row) => row && typeof row.accountId === "string" && row.expiresAt > host.now() && row.accountId !== m.studentId);
-      const peers = live.map((row) => visitor ? { ...row.peer, nickname: row.nickname || "\uC811\uC18D\uC790", bookTitle: "" } : row.peer);
-      live.push({ accountId: m.studentId, nickname: m.nickname, expiresAt: host.now() + 15e3, peer });
-      host.cachePut("bookmate-presence-v1", JSON.stringify(live.slice(-80)), 15);
+      const live = rows.filter((row) => row.accountId !== m.studentId);
+      const peers = live.map((row) => ({ ...row.peer, remainingMs: Math.min(presenceTtl, row.expiresAt - now), ...visitor ? { nickname: row.nickname || "\uC811\uC18D\uC790", bookTitle: "" } : {} }));
+      writePresence([...live, { accountId: m.studentId, nickname: m.nickname, expiresAt: now + presenceTtl, leaseId, peer }]);
       return peers;
     }
     function presenceEpoch() {
@@ -1321,14 +1342,7 @@ var BookmateGas = (() => {
       return epoch;
     }
     function removePresence(studentId) {
-      const key = "bookmate-presence-v1";
-      let peers = [];
-      try {
-        const cached = JSON.parse(host.cacheGet(key) || "[]");
-        if (Array.isArray(cached)) peers = cached;
-      } catch {
-      }
-      host.cachePut(key, JSON.stringify(peers.filter((row) => row && row.accountId !== studentId)), 45);
+      writePresence(livePresence(host.now()).filter((row) => row.accountId !== studentId));
     }
     function rotatePresenceEpoch() {
       host.cachePut("bookmate-presence-epoch", random(), 21600);
@@ -1573,6 +1587,10 @@ var BookmateGas = (() => {
         return host.withLock(() => {
           const r = object(request);
           if (typeof r.action !== "string" || !ACTIONS.has(r.action)) fail("UNKNOWN_ACTION");
+          if (r.action === "presence.leave") {
+            closePresence(presenceLease(object(r.payload).leaseId));
+            return { ok: true, data: null };
+          }
           if (r.action === "presence.sync") return { ok: true, data: clone(presenceRequest(r)) };
           if (r.action === "visitor.presence.leave") {
             removePresence(visitorIdentity(object(r.payload)).studentId);
@@ -1665,7 +1683,7 @@ var BookmateGas = (() => {
     return { bookmate: bookmate2, setup_: setup_2, resetPassword_: resetPassword_2 };
   }
   var READ_ACTIONS = /* @__PURE__ */ new Set(["post.likes", "operator.visitors", "operator.members", "presence.sync", "auth.current", "member.list", "library.load", "library.shared", "marathon.list", "operator.load", "comments.list", "photo.get", "report.collect"]);
-  var ACTIONS = /* @__PURE__ */ new Set(["visitor.presence.leave", "library.session.patch", "visitor.session.patch", "visitor.photo", "post.likes", "post.like", "visitor.likes", "visitor.like", "operator.visitors", "visitor.track", "visitor.reading", "visitor.reading.save", "visitor.post", "visitor.marathon", "visitor.library", "visitor.guestbook", "visitor.presence", "operator.deleteMember", "operator.setMemberDeleted", "operator.members", "operator.allowStudents", "operator.removeAllowed", "operator.issueReset", "presence.sync", "invite.issue", "auth.enter", "auth.current", "auth.leave", "auth.password", "member.update", "member.list", "library.load", "library.shared", "marathon.list", "library.save", "operator.load", "operator.save", "cohort.join", "comments.list", "comments.add", "comments.remove", "comments.removeForPost", "photo.get", "report.collect"]);
+  var ACTIONS = /* @__PURE__ */ new Set(["presence.leave", "visitor.presence.leave", "library.session.patch", "visitor.session.patch", "visitor.photo", "post.likes", "post.like", "visitor.likes", "visitor.like", "operator.visitors", "visitor.track", "visitor.reading", "visitor.reading.save", "visitor.post", "visitor.marathon", "visitor.library", "visitor.guestbook", "visitor.presence", "operator.deleteMember", "operator.setMemberDeleted", "operator.members", "operator.allowStudents", "operator.removeAllowed", "operator.issueReset", "presence.sync", "invite.issue", "auth.enter", "auth.current", "auth.leave", "auth.password", "member.update", "member.list", "library.load", "library.shared", "marathon.list", "library.save", "operator.load", "operator.save", "cohort.join", "comments.list", "comments.add", "comments.remove", "comments.removeForPost", "photo.get", "report.collect"]);
   function photoMime(bytes) {
     if (bytes.length >= 8 && [137, 80, 78, 71, 13, 10, 26, 10].every((v, i) => bytes[i] === v)) return "image/png";
     if (bytes.length >= 3 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return "image/jpeg";
@@ -1866,7 +1884,15 @@ var BookmateGas = (() => {
     return createBookmateBackend(createGasHost_()).bookmate(request);
   }
   function doGet() {
-    return HtmlService.createHtmlOutputFromFile("Index").setTitle("\uB2E4\uC0B0\uC758 \uC11C\uC7AC");
+    const output = HtmlService.createHtmlOutputFromFile("Index").setTitle("\uB2E4\uC0B0\uC758 \uC11C\uC7AC");
+    const url = ScriptApp.getService().getUrl();
+    if (url) output.setContent(output.getContent().replace("<head>", `<head><script>window.__BOOKMATE_WEB_APP_URL__=${JSON.stringify(url)};</script>`));
+    return output;
+  }
+  function doPost(event) {
+    const leaseId = event?.postData?.contents;
+    if (typeof leaseId === "string" && leaseId.length === 36) bookmate({ action: "presence.leave", payload: { leaseId } });
+    return ContentService.createTextOutput("");
   }
   function setup_() {
     const owner = owner_(), props = properties_(), lock = LockService.getScriptLock();
@@ -1914,6 +1940,7 @@ var BookmateGas = (() => {
 
 function bookmate(request){return BookmateGas.bookmate(request)}
 function doGet(){return BookmateGas.doGet()}
+function doPost(event){return BookmateGas.doPost(event)}
 function setupBookmate_(){return BookmateGas.setup_()}
 function resetStudentPassword_(){return BookmateGas.resetPassword_()}
 function initializeBookmate(){return setupBookmate_()}
