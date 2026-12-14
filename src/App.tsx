@@ -234,12 +234,10 @@ function LibraryApp({user,initial,initialSettings,onLogout,onMemberChange,visito
    {(modal==='board'||modal==='memos')&&<ExchangeBoard visitor={!!visitorKey} initialCompose={compose} initialBookTitle={state.active?.bookTitle||state.lastBookTitle||readingClub.bookTitle} initialView={modal==='memos'?'book':'week'} key={modal} posts={state.posts} profile={state.profile} studentId={user.studentId} operator={operator} settings={operations} cohortId={cohort.id} readPages={state.memoReadPages} notify={notify} onCohort={id=>{setCohortId(id);setState(s=>({...s,currentCohortId:id}))}} onJoin={async()=>setOperations(await joinCohort(user.studentId,cohort.id))} onReadPage={(key,page)=>setState(s=>{const pages={...s.memoReadPages};if(page===undefined)delete pages[key];else pages[key]=page;return {...s,memoReadPages:pages}})} onPosts={async posts=>{if(visitorKey){
   const draft=posts.find(p=>p.ownerId===user.studentId);
   if(!draft)return;
-  await requestLogin(async entry=>{
-   const post={...draft,ownerId:entry.user.studentId,author:entry.initial.profile.nickname,koriId:entry.initial.profile.koriId};
-   const next={...entry.initial,posts:[post,...entry.initial.posts]};
-   await libraryRepository.save(entry.user.studentId,next,entry.initial);
-   return {...entry,initial:{...next,posts:remoteSavedPosts()??next.posts}};
-  });
+  const shared=remoteEnabled()
+   ? await remoteRpc<State['posts']>('visitor.post',{visitorKey,nickname:stateRef.current.profile.nickname,post:draft},true)
+   : [{...draft,owner:'public',ownerId:undefined},...stateRef.current.posts];
+  setState(s=>({...s,posts:[...shared.filter(post=>post.owner!=='visitor-local'),...loadVisitorReading().memos]}));
   return;
  }await libraryRepository.save(user.studentId,{...stateRef.current,posts},stateRef.current);setState(s=>({...s,posts:remoteEnabled()?(remoteSavedPosts()??posts):posts}));setOperations(await operatorRepository.load())}}/>}
    {modal==='guest'&&<><p className="modal-description">{site.descriptions.guest}</p><form className="guest-form" onSubmit={async e=>{e.preventDefault();if(!guest.trim()||guestBusy)return;

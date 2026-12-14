@@ -10,7 +10,7 @@ export type PresencePose = {
   bookTitle: string;
 };
 export type Peer = PresencePose & {id: string; nickname: string};
-const REFRESH_MS = 1500;
+const REFRESH_MS = 750;
 const BACKGROUND_MS = 3500;
 
 export function syncRoomPresence(readPose: () => PresencePose, show: (peers: Peer[]) => void, visitorKey?: string, visitorNickname?:()=>string) {

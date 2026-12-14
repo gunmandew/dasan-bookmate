@@ -27,10 +27,19 @@ it('shows board posts and memos anonymously while respecting private settings',(
  expect(library.guestbook[0]).toMatchObject({author:'책친구 · 방문자',body:entry.body});
  expect(library.guestbook[0].ownerId).toBeUndefined();
  expect(rpc('library.shared').error.code).toBe('AUTH_EXPIRED');
+ const rosterBefore=rpc('operator.load',{},op.token).data.cohorts[0].participantIds;
+ const visitorPost={visitorKey,nickname:'책친구',post:{...reading,id:'visitor-reading'}};
+ const published=rpc('visitor.post',visitorPost);
+ expect(published.ok).toBe(true);
+ expect(published.data.at(-1)).toMatchObject({author:'책친구',id:'visitor-reading'});
+ expect(rpc('visitor.post',visitorPost).data.filter((post:any)=>post.id==='visitor-reading')).toHaveLength(1);
+ expect(rpc('visitor.post',{...visitorPost,post:{...notice,id:'visitor-notice'}}).error.code).toBe('FORBIDDEN');
+ expect(rpc('operator.load',{},op.token).data.cohorts[0].participantIds).toEqual(rosterBefore);
  const pose={x:1,z:2,yaw:0,color:'#344d81',seatId:null,reading:true,bookTitle:'Private book'};
+ expect(rpc('member.update',{nickname:'회원 책친구'},student.token).ok).toBe(true);
  expect(rpc('presence.sync',pose,student.token).ok).toBe(true);
  const peers=rpc('visitor.presence',{...pose,visitorKey}).data;
- expect(peers[0]).toMatchObject({nickname:'접속자',bookTitle:''});
+ expect(peers[0]).toMatchObject({nickname:'회원 책친구',bookTitle:''});
  expect(rpc('presence.sync',pose,student.token).data[0]).toMatchObject({nickname:'방문자',bookTitle:'',reading:false});
 });
 it('returns posts written after another reader entered',()=>{

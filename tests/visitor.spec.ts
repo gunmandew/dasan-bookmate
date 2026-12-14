@@ -2,7 +2,7 @@ import {expect,test} from '@playwright/test';
 
 test.use({storageState:{cookies:[],origins:[]}});
 
-test('a visitor can leave a greeting and keep an unfinished post through login',async({page})=>{
+test('a visitor can leave a greeting and publish a board post without login',async({page})=>{
  await page.goto('/');
  await expect(page.getByRole('button',{name:'환경 설정',exact:true})).toBeVisible();
  await expect(page.getByLabel('학번',{exact:true})).toHaveCount(0);
@@ -25,16 +25,9 @@ test('a visitor can leave a greeting and keep an unfinished post through login',
  await body.fill('로그인 전에 쓴 독서 인증');
  await page.getByLabel('제목',{exact:true}).fill('방문자 독서 인증');
  await page.getByRole('button',{name:'저장하기',exact:true}).click();
- const login=page.getByRole('dialog',{name:'로그인하고 저장'});
- await expect(login).toBeVisible();
- await login.getByRole('button',{name:'닫기'}).click();
- await expect(body).toHaveValue('로그인 전에 쓴 독서 인증');
- await page.getByRole('button',{name:'저장하기',exact:true}).click();
- await login.getByLabel('학번',{exact:true}).fill('123456');
- await login.getByLabel('이름',{exact:true}).fill('테스트');
- await login.getByRole('button',{name:'서재 입장'}).click();
- await expect(login).toHaveCount(0);
- expect(await page.evaluate(()=>localStorage.getItem('dasan-bookmate-board-v1'))).toContain('로그인 전에 쓴 독서 인증');
+ await expect(page.getByRole('dialog',{name:'로그인하고 저장'})).toHaveCount(0);
+ await expect(page.getByText('로그인 전에 쓴 독서 인증',{exact:true})).toBeVisible();
+ await expect(page.getByText('책친구 ·', {exact:false})).toBeVisible();
 });
 
 test('a visitor starts reading without login and keeps the completed record without login',async({page})=>{

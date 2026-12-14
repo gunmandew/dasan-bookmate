@@ -29,7 +29,7 @@ export class PeerAvatars{
   const ids=new Set(peers.map(peer=>peer.id));for(const [id,avatar]of this.avatars)if(!ids.has(id)){this.remove(avatar);this.avatars.delete(id)}
   for(const peer of peers){if(!Number.isFinite(peer.x)||!Number.isFinite(peer.z)||!Number.isFinite(peer.yaw))continue;const avatar=this.avatars.get(peer.id)??this.create(peer);const previous=avatar.peer, received=performance.now();
    if(previous.x!==peer.x||previous.z!==peer.z||previous.seatId!==peer.seatId){
-    avatar.duration=Math.max(1.2,Math.min(3.4,(received-avatar.sampleAt)/1000));
+    avatar.duration=Math.max(.35,Math.min(1.3,(received-avatar.sampleAt)/1000));
     avatar.elapsed=0;
     avatar.fromX=avatar.root.position.x;
     avatar.fromZ=avatar.root.position.z;

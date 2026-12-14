@@ -881,7 +881,7 @@ var BookmateGas = (() => {
     }
     function enroll(d, m, cid) {
       const c = cohort(d, cid, true);
-      if (m.role === "student" && !c.participantIds.includes(m.studentId)) {
+      if (m.role === "student" && !m.studentId.startsWith("visitor-") && !c.participantIds.includes(m.studentId)) {
         c.participantIds.push(m.studentId);
         d.settings.revision = (d.settings.revision ?? 0) + 1;
       }
@@ -1263,8 +1263,8 @@ var BookmateGas = (() => {
       } catch {
       }
       const live = cached.filter((row) => row && typeof row.accountId === "string" && row.expiresAt > host.now() && row.accountId !== m.studentId);
-      const peers = live.map((row) => visitor ? { ...row.peer, nickname: row.accountId.startsWith("visitor-") ? row.peer.nickname : "\uC811\uC18D\uC790", bookTitle: "" } : row.peer);
-      live.push({ accountId: m.studentId, expiresAt: host.now() + 45e3, peer });
+      const peers = live.map((row) => visitor ? { ...row.peer, nickname: row.nickname || "\uC811\uC18D\uC790", bookTitle: "" } : row.peer);
+      live.push({ accountId: m.studentId, nickname: m.nickname, expiresAt: host.now() + 45e3, peer });
       host.cachePut("bookmate-presence-v1", JSON.stringify(live.slice(-80)), 45);
       return peers;
     }
@@ -1329,7 +1329,7 @@ var BookmateGas = (() => {
         id: p.id,
         cohortId: p.cohortId,
         owner: "public",
-        author: p.type === "notice" || p.type === "prompt" ? "\uC6B4\uC601\uC790" : "\uC775\uBA85 \uB3C5\uC790",
+        author: p.type === "notice" || p.type === "prompt" ? "\uC6B4\uC601\uC790" : p.ownerId?.startsWith("visitor-") ? p.author : d.members.find((member2) => member2.studentId === p.ownerId)?.nickname || "\uC775\uBA85 \uB3C5\uC790",
         title: p.title,
         body: p.body,
         createdAt: p.createdAt,
@@ -1343,6 +1343,37 @@ var BookmateGas = (() => {
       }));
       const guestbook = d.guestbook.filter((g) => g.owner === "visitor").map(({ id: id2, body, createdAt, author: author2 }) => ({ id: id2, body, createdAt, owner: "public", author: author2 }));
       return { posts, guestbook, settings };
+    }
+    function saveVisitorPost(d, p) {
+      const visitor = visitorIdentity(p), input = object(p.post), pid = id(input.id);
+      if (!["reading", "mission", "memo"].includes(input.type)) fail("FORBIDDEN");
+      const existing = d.posts.find((post2) => post2.id === pid);
+      if (existing) {
+        if (existing.ownerId !== visitor.studentId) fail("CONFLICT");
+        return publicLibrary(d).posts;
+      }
+      const recent = d.posts.filter((post2) => post2.ownerId?.startsWith("visitor-") && host.now() - post2.createdAt < 6e4);
+      if (recent.length >= 20 || recent.some((post2) => post2.ownerId === visitor.studentId && host.now() - post2.createdAt < 1e4)) fail("THROTTLED", "\uC7A0\uC2DC \uB4A4 \uB2E4\uC2DC \uB0A8\uACA8 \uC8FC\uC138\uC694.");
+      const post = {
+        id: pid,
+        owner: "local",
+        ownerId: visitor.studentId,
+        revision: 0,
+        type: input.type,
+        title: input.title,
+        body: input.body,
+        cohortId: input.cohortId,
+        week: input.week,
+        bookTitle: input.bookTitle,
+        bookIsbn: input.bookIsbn,
+        pageNumber: input.pageNumber,
+        quote: input.quote,
+        scope: input.scope,
+        publicNotice: true
+      };
+      putPost(d, visitor, post, [], []);
+      host.write(d);
+      return publicLibrary(d).posts;
     }
     function visit(d, p) {
       const actor = visitorIdentity(p), gid = id(p.id), body = text(p.body, 300, 1);
@@ -1385,6 +1416,7 @@ var BookmateGas = (() => {
           const d = getDb();
           if (r.action === "visitor.marathon") return { ok: true, data: marathonSnapshot(d) };
           if (r.action === "visitor.library") return { ok: true, data: publicLibrary(d) };
+          if (r.action === "visitor.post") return { ok: true, data: saveVisitorPost(d, object(r.payload)) };
           if (r.action === "visitor.guestbook") return { ok: true, data: visit(d, object(r.payload)) };
           const actor = r.action === "auth.enter" ? void 0 : authenticate(d, r.token), data = publicResponse(d, dispatch(d, r, uploaded, deleted), actor);
           if (["auth.leave", "auth.password", "member.update"].includes(r.action)) rotatePresenceEpoch();
@@ -1444,7 +1476,7 @@ var BookmateGas = (() => {
     return { bookmate: bookmate2, setup_: setup_2, resetPassword_: resetPassword_2 };
   }
   var READ_ACTIONS = /* @__PURE__ */ new Set(["operator.members", "presence.sync", "auth.current", "member.list", "library.load", "library.shared", "marathon.list", "operator.load", "comments.list", "photo.get", "report.collect"]);
-  var ACTIONS = /* @__PURE__ */ new Set(["visitor.marathon", "visitor.library", "visitor.guestbook", "visitor.presence", "operator.deleteMember", "operator.setMemberDeleted", "operator.members", "operator.allowStudents", "operator.removeAllowed", "operator.issueReset", "presence.sync", "invite.issue", "auth.enter", "auth.current", "auth.leave", "auth.password", "member.update", "member.list", "library.load", "library.shared", "marathon.list", "library.save", "operator.load", "operator.save", "cohort.join", "comments.list", "comments.add", "comments.remove", "comments.removeForPost", "photo.get", "report.collect"]);
+  var ACTIONS = /* @__PURE__ */ new Set(["visitor.post", "visitor.marathon", "visitor.library", "visitor.guestbook", "visitor.presence", "operator.deleteMember", "operator.setMemberDeleted", "operator.members", "operator.allowStudents", "operator.removeAllowed", "operator.issueReset", "presence.sync", "invite.issue", "auth.enter", "auth.current", "auth.leave", "auth.password", "member.update", "member.list", "library.load", "library.shared", "marathon.list", "library.save", "operator.load", "operator.save", "cohort.join", "comments.list", "comments.add", "comments.remove", "comments.removeForPost", "photo.get", "report.collect"]);
   function photoMime(bytes) {
     if (bytes.length >= 8 && [137, 80, 78, 71, 13, 10, 26, 10].every((v, i) => bytes[i] === v)) return "image/png";
     if (bytes.length >= 3 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return "image/jpeg";
