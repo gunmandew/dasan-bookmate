@@ -68,8 +68,16 @@ export class LibraryScene{
   };
   for(const x of [-7.25,10.25,13.25])shelf(x,-7.55,0);
   for(const z of [.25,3.3,6.25,9.3,12.35,15.4])shelf(-8.55,z,Math.PI/2);
-  // Weekly posts and book notes live on separate, adjacent walls.
-  for(const id of ['board','memos','marathon']){const station=STATIONS.find(s=>s.id===id)!;const frame=new T.Group();frame.position.set(station.x,0,station.z);frame.rotation.y=station.rotation;this.root.add(frame);const w=station.width;this.box(0,2.85,0,w,3.5,.24,wood,frame);this.box(0,2.85,.12,w-.17,3.33,.10,gold,frame);this.box(0,1.02,.05,w+.1,.12,.45,edge,frame)}
+  // The exchange board shares the front wall with the weekly posts.
+  for(const id of ['board','memos','marathon']){const station=STATIONS.find(s=>s.id===id)!;const frame=new T.Group();frame.position.set(station.x,0,station.z);frame.rotation.y=station.rotation;this.root.add(frame);const w=station.width;this.box(0,2.85,0,w,3.5,.24,wood,frame);this.box(0,2.85,.12,w-.17,3.33,.10,gold,frame);this.box(0,1.02,.05,w+.1,.12,.45,edge,frame);
+   if(id==='marathon'){
+    for(const side of [-1,1]){
+     this.box(side*(w/2-.085),2.85,.19,.13,3.46,.10,'#d4a84e',frame);
+     this.box(0,2.85+side*1.68,.19,w-.08,.13,.10,'#d4a84e',frame);
+     for(const end of [-1,1])this.box(side*(w/2-.085),2.85+end*1.68,.24,.20,.20,.08,'#f7d783',frame);
+    }
+   }
+  }
   for(const t of TABLES){
    this.box(t.x,1.15,t.z,3.12,.20,1.7,wood);this.box(t.x,1.27,t.z,2.95,.06,1.55,'#b9874f');this.box(t.x,1.31,t.z,2.70,.025,1.32,'#bf975e');
    for(const dx of [-1.28,1.28])for(const dz of [-.56,.56])this.cylinder(t.x+dx,.56,t.z+dz,.07,.11,1.1,wood);

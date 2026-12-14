@@ -11,7 +11,7 @@ function lines(c:CanvasRenderingContext2D,text:string,x:number,y:number,width:nu
 export class FrontBoards{
  private surfaces:{id:string;canvas:HTMLCanvasElement;texture:T.CanvasTexture;plane:T.Mesh<T.PlaneGeometry,T.MeshBasicMaterial>}[]=[];private keys:string[]=[];
  constructor(scene:T.Scene){for(const id of ['board','memos','marathon']){const station=STATIONS.find(s=>s.id===id)!;const canvas=document.createElement('canvas');canvas.width=id==='marathon'?900:1600;canvas.height=id==='marathon'?1180:960;const texture=new T.CanvasTexture(canvas);texture.colorSpace=T.SRGBColorSpace;texture.anisotropy=4;
- const width=id==='board'?5.25:id==='memos'?4.3:2.4;
+ const width=station.width-.35;
  const plane=new T.Mesh(new T.PlaneGeometry(width,3.15),new T.MeshBasicMaterial({map:texture,toneMapped:false}));plane.rotation.y=station.rotation;plane.position.set(station.x+Math.sin(station.rotation)*.18,2.85,station.z+Math.cos(station.rotation)*.18);scene.add(plane);this.surfaces.push({id,canvas,texture,plane})}}
  update(content:FrontBoardContent){
  const fontReady=document.fonts?.check('400 16px Pretendard','도서관')&&document.fonts?.check('700 16px Pretendard','도서관');
