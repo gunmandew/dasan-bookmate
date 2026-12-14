@@ -1,6 +1,6 @@
 import {it,expect} from 'vitest';
 import {createBookmateBackend,createMemoryHost,passwordCrypto} from '../apps-script/backend';
-it('shows only explicitly public notices and anonymous guest entries to visitors',()=>{
+it('shows board posts and memos anonymously while respecting private settings',()=>{
  const {rpc,op,enter,host}=fixture();
  const visitorKey='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa';
  const {state}=rpc('library.load',{},op.token).data;
@@ -13,14 +13,16 @@ it('shows only explicitly public notices and anonymous guest entries to visitors
  const student=enter('123','Student');
  const studentState=rpc('library.load',{},student.token).data.state;
  const reading={...notice,id:'assignment',type:'reading',week:1};
- expect(rpc('library.save',{personal:studentState,expectedRevision:0,posts:{put:[reading]}},student.token).ok).toBe(true);
+ const memo={id:'memo',title:'',body:'독서 메모',bookTitle:'함께 읽는 책',quote:'인용문',pageNumber:12,week:1,type:'memo',scope:'library'};
+ expect(rpc('library.save',{personal:studentState,expectedRevision:0,posts:{put:[reading,memo]}},student.token).ok).toBe(true);
  const entry={visitorKey,id:'visitor-note',body:'반가워요',nickname:'책친구'};
  expect(rpc('visitor.guestbook',entry).ok).toBe(true);
  expect(rpc('visitor.guestbook',entry).data).toHaveLength(1);
  expect(rpc('visitor.guestbook',{...entry,id:'spam'}).error.code).toBe('THROTTLED');
  const library=rpc('visitor.library').data;
- expect(library.posts.map((p:{id:string})=>p.id)).toEqual(['open','old-notice']);
- expect(library.posts[0].ownerId).toBeUndefined();
+ expect(library.posts.map((p:{id:string})=>p.id)).toEqual(['open','old-notice','assignment','memo']);
+ expect(library.posts.every((post:any)=>post.ownerId===undefined&&post.photoId===undefined)).toBe(true);
+ expect(library.posts[3]).toMatchObject({author:'익명 독자',bookTitle:'함께 읽는 책',pageNumber:12,quote:'인용문'});
  expect(library.settings.cohorts[0].participantIds).toEqual([]);
  expect(library.guestbook[0]).toMatchObject({author:'책친구 · 방문자',body:entry.body});
  expect(library.guestbook[0].ownerId).toBeUndefined();

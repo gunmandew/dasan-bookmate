@@ -912,7 +912,7 @@ var BookmateGas = (() => {
       else if (old && old.scope !== "library" && m.role !== "operator") fail("FORBIDDEN");
       const p = { id: pid, owner: old?.owner ?? "local", ownerId: old?.ownerId ?? m.studentId, author: old?.author ?? author(m), type, title: text(v.title, 300), body: text(v.body, 1e4, 1), week: integer(v.week, 0, 12), createdAt: old?.createdAt ?? host.now(), cohortId: cid, revision: revision + 1 };
       if (scope) p.scope = scope;
-      if (type === "notice" && m.role === "operator") p.publicNotice = v.publicNotice === true;
+      if (typeof v.publicNotice === "boolean") p.publicNotice = v.publicNotice;
       for (const k of ["bookTitle", "quote", "bookIsbn", "koriId"]) if (v[k] !== void 0) p[k] = text(v[k], k === "quote" || k === "bookTitle" ? 200 : 120);
       if (v.bookCoverUrl !== void 0) p.bookCoverUrl = safeUrl(v.bookCoverUrl);
       if (v.pageNumber !== void 0) p.pageNumber = integer(v.pageNumber, 0, 1e7);
@@ -1325,16 +1325,21 @@ var BookmateGas = (() => {
       settings.site = d.settings.site;
       settings.defaultCohortId = d.settings.defaultCohortId;
       settings.cohorts = d.settings.cohorts.map(({ id: id2, title, requiredWeeks, archived }) => ({ id: id2, title, requiredWeeks, archived, bookTitle: "", participantIds: [] }));
-      const posts = d.posts.filter((p) => p.type === "notice" && p.publicNotice === true).map((p) => ({
+      const posts = d.posts.filter((p) => p.owner !== "sample" && p.publicNotice !== false).map((p) => ({
         id: p.id,
         cohortId: p.cohortId,
         owner: "public",
-        author: "\uC6B4\uC601\uC790",
+        author: p.type === "notice" || p.type === "prompt" ? "\uC6B4\uC601\uC790" : "\uC775\uBA85 \uB3C5\uC790",
         title: p.title,
         body: p.body,
         createdAt: p.createdAt,
         type: p.type,
-        week: 0
+        week: p.type === "notice" || p.type === "prompt" ? 0 : p.week,
+        scope: p.scope,
+        bookTitle: p.bookTitle,
+        pageNumber: p.pageNumber,
+        quote: p.quote,
+        bookIsbn: p.bookIsbn
       }));
       const guestbook = d.guestbook.filter((g) => g.owner === "visitor").map(({ id: id2, body, createdAt, author: author2 }) => ({ id: id2, body, createdAt, owner: "public", author: author2 }));
       return { posts, guestbook, settings };
