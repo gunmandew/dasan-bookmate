@@ -34,6 +34,26 @@ test('a visitor can leave a greeting and publish a board post without login',asy
  await expect(like).toHaveText('1');
  await like.click();
  await expect(like).toHaveAttribute('aria-pressed','false');
+ await page.reload();
+ await page.getByRole('button',{name:'환경 설정',exact:true}).click();
+ await page.getByLabel('2D 모드').check();
+ await page.keyboard.press('Escape');
+ await page.getByRole('button',{name:'게시판',exact:true}).click();
+ await page.getByRole('button',{name:'1주차',exact:true}).click();
+ await page.getByRole('button',{name:'수정 방문자 독서 인증'}).click();
+ await page.getByLabel('내용',{exact:true}).fill('내가 고친 인증');
+ await page.getByRole('button',{name:'저장하기',exact:true}).click();
+ await expect(page.getByText('내가 고친 인증',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'삭제 방문자 독서 인증'}).click();
+ await expect(page.getByText('내가 고친 인증',{exact:true})).toHaveCount(0);
+ await page.keyboard.press('Escape');
+ await page.getByRole('button',{name:'방명록',exact:true}).click();
+ await page.getByRole('button',{name:'방명록 수정 방문 인사'}).click();
+ await page.getByLabel('방명록 내용').fill('내가 고친 인사');
+ await page.getByRole('button',{name:'방명록 수정 저장'}).click();
+ await expect(page.getByText('내가 고친 인사',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'방명록 삭제 내가 고친 인사'}).click();
+ await expect(page.getByText('내가 고친 인사',{exact:true})).toHaveCount(0);
 });
 
 test('a visitor starts reading without login and keeps the completed record without login',async({page})=>{

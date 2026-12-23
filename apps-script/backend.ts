@@ -294,7 +294,7 @@ export function createBookmateBackend(host:BackendHost){
   const file=host.readPhoto(photoId);
   return {base64:host.encodeBase64(file.bytes),mime:file.mime};
  }
- function publicLibrary(d:Database){
+ function publicLibrary(d:Database,visitor?:Member){
   const settings=initialSettings();
   settings.site=d.settings.site;
   settings.defaultCohortId=d.settings.defaultCohortId;
@@ -304,9 +304,10 @@ export function createBookmateBackend(host:BackendHost){
   const posts=d.posts.filter(p=>p.owner!=='sample'&&p.publicNotice!==false).map(p=>({
    id:p.id,cohortId:p.cohortId,owner:'public',author:p.type==='notice'||p.type==='prompt'?'운영자':p.ownerId?.startsWith('visitor-')?p.author:d.members.find(member=>member.studentId===p.ownerId)?.nickname||'익명 독자',
    title:p.title,body:p.body,createdAt:p.createdAt,type:p.type,week:p.type==='notice'||p.type==='prompt'?0:p.week,
-   scope:p.scope,bookTitle:p.bookTitle,pageNumber:p.pageNumber,quote:p.quote,bookIsbn:p.bookIsbn,bookCoverUrl:p.bookCoverUrl,photoId:publicOperatorPhoto(d,p)
+   scope:p.scope,bookTitle:p.bookTitle,pageNumber:p.pageNumber,quote:p.quote,bookIsbn:p.bookIsbn,bookCoverUrl:p.bookCoverUrl,photoId:publicOperatorPhoto(d,p),
+   ...(visitor&&p.ownerId===visitor.studentId?{visitorOwned:true,revision:p.revision}:{})
   }));
-  const guestbook=d.guestbook.filter(g=>g.owner==='visitor').map(({id,body,createdAt,author})=>({id,body,createdAt,owner:'public',author}));
+  const guestbook=d.guestbook.filter(g=>g.owner==='visitor').map(g=>({id:g.id,body:g.body,createdAt:g.createdAt,owner:'public',author:g.author,...(visitor&&g.ownerId===visitor.studentId?{visitorOwned:true,revision:g.revision}:{})}));
   return {posts,guestbook,settings};
  }
  function recordVisitor(d:Database,p:Record<string,any>,wrote=false){
@@ -358,7 +359,7 @@ export function createBookmateBackend(host:BackendHost){
   storeVisitorPost(d,p);
   recordVisitor(d,p,true);
   host.write(d);
-  return publicLibrary(d).posts;
+  return publicLibrary(d,visitorIdentity(p)).posts;
  }
  function storeVisitorPost(d:Database,p:Record<string,any>){
   const visitor=visitorIdentity(p),input=object(p.post),pid=id(input.id);
@@ -373,6 +374,27 @@ export function createBookmateBackend(host:BackendHost){
   const post={id:pid,owner:'local',ownerId:visitor.studentId,revision:0,type:input.type,title:input.title,body:input.body,
    cohortId:input.cohortId,week:input.week,bookTitle:input.bookTitle,pageNumber:input.pageNumber,quote:input.quote,scope:input.scope,publicNotice:true};
   putPost(d,visitor,post,[],[]);
+ }
+ function changeVisitorPost(d:Database,p:Record<string,any>,remove:boolean){
+  const visitor=visitorIdentity(p),input=object(p.post);
+  const old=d.posts.find(post=>post.id===id(input.id));
+  if(!old)fail('NOT_FOUND');
+  if(old.ownerId!==visitor.studentId||!['reading','mission','memo'].includes(old.type))fail('FORBIDDEN');
+  if(old.revision!==integer(input.revision,1,Number.MAX_SAFE_INTEGER))fail('CONFLICT','다른 창에서 글이 변경됐어요. 새로고침해 주세요.');
+  if(old.scope!=='library')cohort(d,cohortId(old),true);
+  const deleted:string[]=[];
+  if(remove){
+   removeComments(d,old.id,deleted);
+   d.postLikes=d.postLikes.filter(like=>like.postId!==old.id);
+   if(old.photoId)deleted.push(old.photoId);
+   d.posts=d.posts.filter(post=>post.id!==old.id);
+  }else{
+   putPost(d,visitor,{...old,title:input.title,body:input.body,week:input.week,bookTitle:input.bookTitle,pageNumber:input.pageNumber,quote:input.quote},[],deleted);
+  }
+  d.garbagePhotos=[...new Set([...d.garbagePhotos,...deleted])];
+  host.write(d);
+  for(const photo of deleted){try{host.deletePhoto(photo)}catch{/* Retry cleanup on the next successful mutation. */}}
+  return publicLibrary(d,visitor).posts;
  }
  function patchReading(d:Database,m:Member,p:Record<string,any>,visitor=false){
   const row=d.personal.find(personal=>personal.studentId===m.studentId);
@@ -416,14 +438,24 @@ export function createBookmateBackend(host:BackendHost){
   const existing=d.guestbook.find(g=>g.id===gid);
   if(existing){
    if(existing.ownerId!==actor.studentId||existing.body!==body)fail('CONFLICT');
-   return publicLibrary(d).guestbook;
+   return publicLibrary(d,actor).guestbook;
   }
   if(d.guestbook.filter(g=>g.owner==='visitor'&&host.now()-g.createdAt<60000).length>=20||
      d.guestbook.some(g=>g.ownerId===actor.studentId&&host.now()-g.createdAt<30000))fail('THROTTLED','잠시 뒤 다시 남겨 주세요.');
   recordVisitor(d,p,true);
   d.guestbook.push({id:gid,owner:'visitor',ownerId:actor.studentId,author,body,createdAt:host.now(),revision:1});
   host.write(d);
-  return publicLibrary(d).guestbook;
+  return publicLibrary(d,actor).guestbook;
+ }
+ function changeVisitorGuest(d:Database,p:Record<string,any>,remove:boolean){
+  const visitor=visitorIdentity(p),entry=d.guestbook.find(g=>g.id===id(p.id));
+  if(!entry)fail('NOT_FOUND');
+  if(entry.owner!=='visitor'||entry.ownerId!==visitor.studentId)fail('FORBIDDEN');
+  if(entry.revision!==integer(p.revision,1,Number.MAX_SAFE_INTEGER))fail('CONFLICT','다른 창에서 글이 변경됐어요. 새로고침해 주세요.');
+  if(remove)d.guestbook=d.guestbook.filter(g=>g.id!==entry.id);
+  else{entry.body=text(p.body,300,1);entry.revision++}
+  host.write(d);
+  return publicLibrary(d,visitor).guestbook;
  }
  function publicResponse(d:Database,value:any,actor:Account|undefined){
   if(!actor||actor.role==='operator')return clone(value);
@@ -431,13 +463,13 @@ export function createBookmateBackend(host:BackendHost){
   function project(v:any):any{if(Array.isArray(v))return v.map(project);if(!v||typeof v!=='object')return v;return Object.fromEntries(Object.entries(v).map(([key,child])=>[key,key==='participantIds'?(Array.isArray(child)?child.filter(sid=>sid===actor!.studentId):[]):['ownerId','authorId','studentId'].includes(key)?opaque(child):project(child)]))}
   return project(value);
  }
- function bookmate(request:Request):Response{const uploaded:string[]=[],deleted:string[]=[];try{return host.withLock(()=>{const r=object(request) as Request;if(typeof r.action!=='string'||!ACTIONS.has(r.action))fail('UNKNOWN_ACTION');if(r.action==='presence.leave'){closePresence(presenceLease(object(r.payload).leaseId));return {ok:true,data:null}}if(r.action==='presence.sync')return{ok:true,data:clone(presenceRequest(r))};if(r.action==='visitor.presence.leave'){removePresence(visitorIdentity(object(r.payload)).studentId);return {ok:true,data:null}}if(r.action==='visitor.presence'){const p=object(r.payload);return {ok:true,data:syncPresence(visitorIdentity(p),{...p,reading:false,bookTitle:''},true)}}const d=getDb();if(r.action==='visitor.likes'||r.action==='visitor.like'){const p=object(r.payload),visitor=visitorIdentity(p);if(r.action==='visitor.likes')return {ok:true,data:postLikes(d,visitor,true)};const data=setPostLike(d,visitor,p,true);host.write(d);return {ok:true,data}}if(r.action==='visitor.photo')return {ok:true,data:readPublicPhoto(d,object(r.payload))};if(r.action==='visitor.marathon')return {ok:true,data:marathonSnapshot(d)};if(r.action==='visitor.library')return {ok:true,data:publicLibrary(d)};if(r.action==='visitor.track'){if(recordVisitor(d,object(r.payload)))host.write(d);return {ok:true,data:null}}if(r.action==='visitor.session.patch'){const p=object(r.payload);const data=patchReading(d,visitorIdentity(p),p,true);host.write(d);return {ok:true,data}}if(r.action==='visitor.reading')return {ok:true,data:visitorReading(d,object(r.payload))};if(r.action==='visitor.reading.save')return {ok:true,data:visitorReading(d,object(r.payload),true)};if(r.action==='visitor.post')return {ok:true,data:saveVisitorPost(d,object(r.payload))};if(r.action==='visitor.guestbook')return {ok:true,data:visit(d,object(r.payload))};const actor=r.action==='auth.enter'?undefined:authenticate(d,r.token),data=publicResponse(d,dispatch(d,r,uploaded,deleted),actor);if(['auth.leave','auth.password','member.update'].includes(r.action))rotatePresenceEpoch();if(READ_ACTIONS.has(r.action))return{ok:true,data:clone(data)};d.garbagePhotos=d.garbagePhotos.filter(photo=>{try{host.deletePhoto(photo);return false}catch{return true}});d.garbagePhotos=[...new Set([...d.garbagePhotos,...deleted])];host.write(d);for(const photo of d.garbagePhotos){try{host.deletePhoto(photo)}catch{/* Retry cleanup on the next successful RPC. */}}return{ok:true,data:clone(data)}})}catch(e){for(const photo of uploaded){try{host.deletePhoto(photo)}catch{/* File remains private; a later owner cleanup can remove it. */}}return{ok:false,error:{code:e instanceof RpcError?e.code:'INTERNAL',message:e instanceof RpcError?e.message:'서버 저장 중 오류가 발생했어요. 다시 시도해 주세요.'}}}}
+ function bookmate(request:Request):Response{const uploaded:string[]=[],deleted:string[]=[];try{return host.withLock(()=>{const r=object(request) as Request;if(typeof r.action!=='string'||!ACTIONS.has(r.action))fail('UNKNOWN_ACTION');if(r.action==='presence.leave'){closePresence(presenceLease(object(r.payload).leaseId));return {ok:true,data:null}}if(r.action==='presence.sync')return{ok:true,data:clone(presenceRequest(r))};if(r.action==='visitor.presence.leave'){removePresence(visitorIdentity(object(r.payload)).studentId);return {ok:true,data:null}}if(r.action==='visitor.presence'){const p=object(r.payload);return {ok:true,data:syncPresence(visitorIdentity(p),{...p,reading:false,bookTitle:''},true)}}const d=getDb();if(r.action==='visitor.likes'||r.action==='visitor.like'){const p=object(r.payload),visitor=visitorIdentity(p);if(r.action==='visitor.likes')return {ok:true,data:postLikes(d,visitor,true)};const data=setPostLike(d,visitor,p,true);host.write(d);return {ok:true,data}}if(r.action==='visitor.photo')return {ok:true,data:readPublicPhoto(d,object(r.payload))};if(r.action==='visitor.marathon')return {ok:true,data:marathonSnapshot(d)};if(r.action==='visitor.library'){const p=object(r.payload??{});return {ok:true,data:publicLibrary(d,p.visitorKey===undefined?undefined:visitorIdentity(p))}};if(r.action==='visitor.track'){if(recordVisitor(d,object(r.payload)))host.write(d);return {ok:true,data:null}}if(r.action==='visitor.session.patch'){const p=object(r.payload);const data=patchReading(d,visitorIdentity(p),p,true);host.write(d);return {ok:true,data}}if(r.action==='visitor.reading')return {ok:true,data:visitorReading(d,object(r.payload))};if(r.action==='visitor.reading.save')return {ok:true,data:visitorReading(d,object(r.payload),true)};if(r.action==='visitor.post.update'||r.action==='visitor.post.delete')return {ok:true,data:changeVisitorPost(d,object(r.payload),r.action==='visitor.post.delete')};if(r.action==='visitor.guestbook.update'||r.action==='visitor.guestbook.delete')return {ok:true,data:changeVisitorGuest(d,object(r.payload),r.action==='visitor.guestbook.delete')};if(r.action==='visitor.post')return {ok:true,data:saveVisitorPost(d,object(r.payload))};if(r.action==='visitor.guestbook')return {ok:true,data:visit(d,object(r.payload))};const actor=r.action==='auth.enter'?undefined:authenticate(d,r.token),data=publicResponse(d,dispatch(d,r,uploaded,deleted),actor);if(['auth.leave','auth.password','member.update'].includes(r.action))rotatePresenceEpoch();if(READ_ACTIONS.has(r.action))return{ok:true,data:clone(data)};d.garbagePhotos=d.garbagePhotos.filter(photo=>{try{host.deletePhoto(photo);return false}catch{return true}});d.garbagePhotos=[...new Set([...d.garbagePhotos,...deleted])];host.write(d);for(const photo of d.garbagePhotos){try{host.deletePhoto(photo)}catch{/* Retry cleanup on the next successful RPC. */}}return{ok:true,data:clone(data)}})}catch(e){for(const photo of uploaded){try{host.deletePhoto(photo)}catch{/* File remains private; a later owner cleanup can remove it. */}}return{ok:false,error:{code:e instanceof RpcError?e.code:'INTERNAL',message:e instanceof RpcError?e.message:'서버 저장 중 오류가 발생했어요. 다시 시도해 주세요.'}}}}
  function setup_(config:{studentId?:string;name:string;nickname?:string;password:string}){host.assertOwner();return host.withLock(()=>{if(host.read())fail('ALREADY_CONFIGURED');if(config.studentId!==undefined&&config.studentId!==reserved)fail('VALIDATION');const d=emptyDb();createAccount(d,{...config,studentId:reserved},'operator');host.write(d);return{configured:true}})}
  function resetPassword_(sid:string,newPassword:string){host.assertOwner();return host.withLock(()=>{const d=getDb(),m=d.members.find(m=>m.studentId===student(sid));if(!m)fail('NOT_FOUND');m.salt=random(16);m.passwordHash=crypto.password(password(newPassword,m.role==='operator'?12:8),m.salt);d.tokens=d.tokens.filter(t=>t.studentId!==m.studentId);rotatePresenceEpoch();host.write(d);return{reset:true}})}
  return{bookmate,setup_,resetPassword_};
 }
 const READ_ACTIONS=new Set(['post.likes','operator.visitors','operator.members','presence.sync','auth.current','member.list','library.load','library.shared','marathon.list','operator.load','comments.list','photo.get','report.collect']);
-const ACTIONS=new Set(['presence.leave','visitor.presence.leave','library.session.patch','visitor.session.patch','visitor.photo','post.likes','post.like','visitor.likes','visitor.like','operator.visitors','visitor.track','visitor.reading','visitor.reading.save','visitor.post','visitor.marathon','visitor.library','visitor.guestbook','visitor.presence','operator.deleteMember','operator.setMemberDeleted','operator.members','operator.allowStudents','operator.removeAllowed','operator.issueReset','presence.sync','invite.issue','auth.enter','auth.current','auth.leave','auth.password','member.update','member.list','library.load','library.shared','marathon.list','library.save','operator.load','operator.save','cohort.join','comments.list','comments.add','comments.remove','comments.removeForPost','photo.get','report.collect']);
+const ACTIONS=new Set(['visitor.post.update','visitor.post.delete','visitor.guestbook.update','visitor.guestbook.delete','presence.leave','visitor.presence.leave','library.session.patch','visitor.session.patch','visitor.photo','post.likes','post.like','visitor.likes','visitor.like','operator.visitors','visitor.track','visitor.reading','visitor.reading.save','visitor.post','visitor.marathon','visitor.library','visitor.guestbook','visitor.presence','operator.deleteMember','operator.setMemberDeleted','operator.members','operator.allowStudents','operator.removeAllowed','operator.issueReset','presence.sync','invite.issue','auth.enter','auth.current','auth.leave','auth.password','member.update','member.list','library.load','library.shared','marathon.list','library.save','operator.load','operator.save','cohort.join','comments.list','comments.add','comments.remove','comments.removeForPost','photo.get','report.collect']);
 export function photoMime(bytes:Uint8Array):string|undefined{if(bytes.length>=8&&[137,80,78,71,13,10,26,10].every((v,i)=>bytes[i]===v))return'image/png';if(bytes.length>=3&&bytes[0]===255&&bytes[1]===216&&bytes[2]===255)return'image/jpeg';if(bytes.length>=12&&String.fromCharCode(...bytes.slice(0,4))==='RIFF'&&String.fromCharCode(...bytes.slice(8,12))==='WEBP')return'image/webp';return undefined}
 export function createMemoryHost(options:{crypto?:CryptoProvider;now?:()=>number;reservedAdminId?:string;owner?:boolean;randomBytes?:(n:number)=>Uint8Array}={}){let db:Database|null=null,counter=0;const files=new Map<string,{bytes:Uint8Array;mime:string;cohortId:string}>();const cache=new Map<string,{value:string;expiresAt:number}>();let locked=false;const host:BackendHost&{files:typeof files;inspect:()=>Database|null}={crypto:options.crypto,reservedAdminId:options.reservedAdminId,now:options.now??(()=>Date.now()),randomBytes:options.randomBytes??(n=>globalThis.crypto.getRandomValues(new Uint8Array(n))),assertOwner:()=>{if(options.owner===false)fail('FORBIDDEN')},withLock:fn=>{if(locked)fail('LOCKED');locked=true;try{return fn()}finally{locked=false}},read:()=>db?clone(db):null,write:v=>{db=clone(v)},cacheGet:key=>{const entry=cache.get(key);return entry&&entry.expiresAt>host.now()?entry.value:null},cachePut:(key,value,ttlSeconds)=>{cache.set(key,{value,expiresAt:host.now()+ttlSeconds*1000})},decodeBase64:s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0)),encodeBase64:b=>{let raw='';for(let i=0;i<b.length;i+=8192)raw+=String.fromCharCode(...b.slice(i,i+8192));return btoa(raw)},createPhoto:(bytes,mime,cohortId)=>{const key=`photo-${++counter}`;files.set(key,{bytes:bytes.slice(),mime,cohortId});return key},readPhoto:key=>{const f=files.get(key);if(!f)fail('NOT_FOUND');return{bytes:f.bytes.slice(),mime:f.mime}},deletePhoto:key=>{files.delete(key)},files,inspect:()=>db?clone(db):null};return host}
 

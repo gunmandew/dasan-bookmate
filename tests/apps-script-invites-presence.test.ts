@@ -1,5 +1,35 @@
 import {it,expect} from 'vitest';
 import {createBookmateBackend,createMemoryHost,passwordCrypto} from '../apps-script/backend';
+it('lets a visitor edit and remove only posts and greetings owned by their browser',()=>{
+ const {rpc,now}=fixture();
+ const owner={visitorKey:'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',nickname:'책친구'};
+ const other={visitorKey:'bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb',nickname:'책친구'};
+ const post={id:'visitor-post',type:'reading',week:1,title:'기록',body:'처음 글'};
+ expect(rpc('visitor.post',{...owner,post}).ok).toBe(true);
+ expect(rpc('visitor.library',owner).data.posts[0]).toMatchObject({id:post.id,visitorOwned:true,revision:1});
+ expect(rpc('visitor.library',other).data.posts[0]).not.toHaveProperty('visitorOwned');
+ expect(rpc('visitor.library').data.posts[0]).not.toHaveProperty('ownerId');
+ const edited={...post,revision:1,body:'고친 글',week:2};
+ expect(rpc('visitor.post.update',{...other,post:edited}).error.code).toBe('FORBIDDEN');
+ expect(rpc('visitor.post.delete',{...other,post:edited}).error.code).toBe('FORBIDDEN');
+ expect(rpc('visitor.post.update',{...owner,post:edited}).data[0]).toMatchObject({body:'고친 글',week:2,revision:2});
+ expect(rpc('visitor.post.update',{...owner,post:edited}).error.code).toBe('CONFLICT');
+ expect(rpc('visitor.library',other).data.posts[0].body).toBe('고친 글');
+ expect(rpc('visitor.post.delete',{...owner,post:{id:post.id,revision:2}}).data).toEqual([]);
+ const greeting={id:'visitor-greeting',body:'안녕하세요'};
+ expect(rpc('visitor.guestbook',{...owner,...greeting}).ok).toBe(true);
+ expect(rpc('visitor.library',owner).data.guestbook[0]).toMatchObject({visitorOwned:true,revision:1});
+ expect(rpc('visitor.library',other).data.guestbook[0]).not.toHaveProperty('visitorOwned');
+ expect(rpc('visitor.guestbook.update',{...other,...greeting,revision:1}).error.code).toBe('FORBIDDEN');
+ expect(rpc('visitor.guestbook.delete',{...other,...greeting,revision:1}).error.code).toBe('FORBIDDEN');
+ expect(rpc('visitor.guestbook.update',{...owner,...greeting,body:'수정 인사',revision:1}).data[0]).toMatchObject({body:'수정 인사',revision:2});
+ expect(rpc('visitor.guestbook.delete',{...owner,id:greeting.id,revision:2}).data).toEqual([]);
+ now(1_011_000);
+ const memo={id:'visitor-memo-edit',type:'memo',scope:'library',week:1,title:'',body:'메모',bookTitle:'책',pageNumber:3};
+ expect(rpc('visitor.post',{...owner,post:memo}).ok).toBe(true);
+ expect(rpc('visitor.post.update',{...owner,post:{...memo,revision:1,pageNumber:7,body:'수정 메모'}}).data[0]).toMatchObject({pageNumber:7,body:'수정 메모'});
+ expect(rpc('visitor.post.delete',{...owner,post:{id:memo.id,revision:2}}).data).toEqual([]);
+});
 it('replaces a visitor pose on reload and clears visitors that leave or stop reporting',()=>{
  const {rpc,enter,now}=fixture();
  const member=enter('123','Reader');

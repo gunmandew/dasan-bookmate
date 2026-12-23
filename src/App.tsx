@@ -20,9 +20,9 @@ import {marathonRepository} from './marathon-repository';
 import {ReadingForm} from './ReadingForm';
 import {SITE} from './content';
 import {useCallback,useEffect,useRef,useState} from 'react';
-import {BookOpen,ArrowRight,Armchair,Clock3,X,Check,Trash2,Leaf} from 'lucide-react';
+import {BookOpen,ArrowRight,Armchair,Clock3,X,Check,Trash2,Leaf,Pencil} from 'lucide-react';
 import {SEATS,BEANBAGS,ALL_SEATS,SPAWN,clock,createSession,elapsedSeconds,dateTime,seoulDay,secondsOnDay,normalizeBookTitle,type Seat,type Point,type Station} from './core';
-import {SEED,type State} from './data';
+import {SEED,type State,type Guest} from './data';
 import {Modal} from './Modal';
 import {Ambience,type AmbienceSound} from './audio';
 import type {LibraryScene,SceneOptions} from './scene';
@@ -45,6 +45,7 @@ type Entry={user:Member;initial:State;settings:OperatorState};
 type VisitorLibrary=Pick<State,'posts'|'guestbook'>&{settings:OperatorState};
 const VISITOR_READING='dasan-bookmate-visitor-reading-v1';
 const VISITOR_RECORD_KEY='dasan-bookmate-visitor-record-key';
+const VISITOR_GUESTBOOK='dasan-bookmate-visitor-guestbook-v1';
 function visitorRecordKey(){
  const fresh=crypto.randomUUID();
  try{const saved=localStorage.getItem(VISITOR_RECORD_KEY);if(saved)return saved;localStorage.setItem(VISITOR_RECORD_KEY,fresh)}catch{/* Use a key for this visit. */}
@@ -54,9 +55,16 @@ type VisitorReading={sessions:State['sessions'];memos:State['posts'];lastBookTit
 function loadVisitorReading():VisitorReading{
  try{
   const saved=JSON.parse(localStorage.getItem(VISITOR_READING)||'null') as VisitorReading|null;
-  if(saved&&Array.isArray(saved.sessions)&&Array.isArray(saved.memos))return saved;
+  if(saved&&Array.isArray(saved.sessions)&&Array.isArray(saved.memos))return {...saved,memos:saved.memos.map(post=>({...post,owner:'visitor-local',visitorOwned:true}))};
  }catch{/* No saved visitor records are available. */}
  return {sessions:[],memos:[]};
+}
+function loadVisitorGuestbook():Guest[]{
+ try{
+  const saved=JSON.parse(localStorage.getItem(VISITOR_GUESTBOOK)||'[]');
+  if(Array.isArray(saved))return saved;
+ }catch{/* No local guestbook is available. */}
+ return [];
 }
 function visitorPresenceKey(){
  const key=crypto.randomUUID();
@@ -68,7 +76,7 @@ function createVisitorEntry(){
  return {
   visitorKey:visitorPresenceKey(),
   user:{studentId:'visitor',name:'방문자',nickname:'방문자'},
-  initial:{...SEED,sessions:reading.sessions,posts:reading.memos,lastBookTitle:reading.lastBookTitle,profile:{...SEED.profile,nickname:visitorNickname(),koriId:randomKoriId()}},
+  initial:{...SEED,sessions:reading.sessions,posts:reading.memos,guestbook:remoteEnabled()?[]:loadVisitorGuestbook(),lastBookTitle:reading.lastBookTitle,profile:{...SEED.profile,nickname:visitorNickname(),koriId:randomKoriId()}},
   settings:loadOperatorState(),
  };
 }
@@ -111,6 +119,8 @@ function LibraryApp({user,initial,initialSettings,onLogout,onMemberChange,visito
  const signedEntry=useRef<Entry|null>(null);
  const [peerCount,setPeerCount]=useState(0);
  const [guestBusy,setGuestBusy]=useState(false);
+ const [guestEdit,setGuestEdit]=useState<Guest|null>(null);
+ const visitorLibraryVersion=useRef(0);
  const guestRequest=useRef<{body:string;id:string}|null>(null);
  const requestLogin=(save:(entry:Entry)=>Promise<Entry>)=>new Promise<void>((resolve,reject)=>{
   setPendingLogin({save:async entry=>{const updated=await save(entry);resolve();return updated},
@@ -162,13 +172,14 @@ function LibraryApp({user,initial,initialSettings,onLogout,onMemberChange,visito
  useEffect(()=>{
   if(!visitorKey||!remoteEnabled())return;
   let stale=false;
-  void remoteRpc<VisitorLibrary>('visitor.library',{},true).then(({posts,guestbook,settings})=>{
-   if(stale)return;
+  const version=visitorLibraryVersion.current;
+  void remoteRpc<VisitorLibrary>('visitor.library',{visitorKey:recordKey},true).then(({posts,guestbook,settings})=>{
+   if(stale||version!==visitorLibraryVersion.current)return;
    setOperations(settings);
    setState(s=>({...s,posts:[...posts,...loadVisitorReading().memos],guestbook}));
   }).catch(()=>{if(!stale)notify('공개 글을 불러오지 못했어요.')});
   return()=>{stale=true};
- },[visitorKey,modal,notify]);
+ },[visitorKey,recordKey,modal,notify]);
  useEffect(()=>{
   if(!recordKey||!remoteEnabled())return;
   let ignore=false;
@@ -247,7 +258,7 @@ function LibraryApp({user,initial,initialSettings,onLogout,onMemberChange,visito
   const publicPosts=current.posts.filter(post=>post.owner!=='visitor-local');
   const active={...current.active,cohortId:DEFAULT_COHORT_ID,visitorNickname:current.profile.nickname};
   const next=finishReadingWithMemo({...current,active,sessions:remoteEnabled()?current.sessions:saved.sessions,posts:remoteEnabled()?[]:saved.memos},pendingEnd.cutoff,{title:bookTitle,pageReached,memo},loadOperatorState());
-  const memos=next.posts.map(post=>({...post,owner:'visitor-local'}));
+  const memos=next.posts.map(post=>({...post,owner:'visitor-local',visitorOwned:true}));
   if(remoteEnabled()){
    const session=next.sessions.find(item=>item.id===active.id);
    if(!session||!recordKey)throw new Error('저장할 독서 기록을 찾지 못했어요.');
@@ -270,28 +281,65 @@ function LibraryApp({user,initial,initialSettings,onLogout,onMemberChange,visito
    {modal==='desk'&&<div className="desk-writing-choices"><button className="primary full" onClick={()=>{setCompose('memo');setModal('memos')}}>자유 메모 남기기</button><button className="outline full" disabled={cohort.archived} onClick={()=>{setCompose('reading');setModal('board')}}>인증·미션 쓰기</button></div>}
 
    {modal==='marathon'&&<MarathonPanel visitor={!!visitorKey} onSnapshot={setHallSnapshot} sessions={state.sessions} active={reading?state.active:null} now={pendingEnd?.cutoff??now} nickname={state.profile.nickname} koriId={state.profile.koriId} goalHours={goalHours} description={site.descriptions.marathon} onGoal={hours=>setState(s=>({...s,marathonGoalHours:normalizeGoalHours(hours)}))}/>}
-   {(modal==='board'||modal==='memos')&&<ExchangeBoard visitor={!!visitorKey} visitorKey={recordKey} initialCompose={compose} initialBookTitle={state.active?.bookTitle||state.lastBookTitle||readingClub.bookTitle} initialView={modal==='memos'?'book':'week'} key={modal} posts={state.posts} profile={state.profile} studentId={user.studentId} operator={operator} settings={operations} cohortId={cohort.id} readPages={state.memoReadPages} notify={notify} onCohort={id=>{setCohortId(id);setState(s=>({...s,currentCohortId:id}))}} onJoin={async()=>setOperations(await joinCohort(user.studentId,cohort.id))} onReadPage={(key,page)=>setState(s=>{const pages={...s.memoReadPages};if(page===undefined)delete pages[key];else pages[key]=page;return {...s,memoReadPages:pages}})} onPosts={async posts=>{if(visitorKey){
-  const draft=posts.find(p=>p.ownerId===user.studentId);
-  if(!draft)return;
-  const shared=remoteEnabled()
-   ? await remoteRpc<State['posts']>('visitor.post',{visitorKey:recordKey,nickname:stateRef.current.profile.nickname,post:draft},true)
-   : [{...draft,owner:'public',ownerId:undefined},...stateRef.current.posts];
-  setState(s=>({...s,posts:[...shared.filter(post=>post.owner!=='visitor-local'),...loadVisitorReading().memos]}));
+   {(modal==='board'||modal==='memos')&&<ExchangeBoard visitor={!!visitorKey} visitorKey={recordKey} initialCompose={compose} initialBookTitle={state.active?.bookTitle||state.lastBookTitle||readingClub.bookTitle} initialView={modal==='memos'?'book':'week'} key={modal} posts={state.posts} profile={state.profile} studentId={user.studentId} operator={operator} settings={operations} cohortId={cohort.id} readPages={state.memoReadPages} notify={notify} onCohort={id=>{setCohortId(id);setState(s=>({...s,currentCohortId:id}))}} onJoin={async()=>setOperations(await joinCohort(user.studentId,cohort.id))} onReadPage={(key,page)=>setState(s=>{const pages={...s.memoReadPages};if(page===undefined)delete pages[key];else pages[key]=page;return {...s,memoReadPages:pages}})} onPosts={async (posts,{post,kind})=>{if(visitorKey){
+  const existing=stateRef.current.posts.find(item=>item.id===post.id);
+  if(remoteEnabled()&&existing?.owner!=='visitor-local'){
+   const action=kind==='create'?'visitor.post':`visitor.post.${kind}`;
+   const shared=await remoteRpc<State['posts']>(action,{visitorKey:recordKey,nickname:stateRef.current.profile.nickname,post},true);
+   visitorLibraryVersion.current++;
+   setState(s=>({...s,posts:[...shared,...loadVisitorReading().memos]}));
+  }else{
+   const saved=loadVisitorReading();
+   const own={...post,owner:'visitor-local',visitorOwned:true};
+   const memos=kind==='create'?[own,...saved.memos]:kind==='update'?saved.memos.map(item=>item.id===post.id?own:item):saved.memos.filter(item=>item.id!==post.id);
+   localStorage.setItem(VISITOR_READING,JSON.stringify({...saved,memos}));
+   setState(s=>({...s,posts:[...s.posts.filter(item=>item.owner!=='visitor-local'),...memos]}));
+  }
   return;
  }await libraryRepository.save(user.studentId,{...stateRef.current,posts},stateRef.current);setState(s=>({...s,posts:remoteEnabled()?(remoteSavedPosts()??posts):posts}));setOperations(await operatorRepository.load())}}/>}
-   {modal==='guest'&&<><p className="modal-description">{site.descriptions.guest}</p><form className="guest-form" onSubmit={async e=>{e.preventDefault();if(!guest.trim()||guestBusy)return;
- if(visitorKey){
-  const body=guest.trim();
-  const request=guestRequest.current?.body===body?guestRequest.current:{body,id:crypto.randomUUID()};
-  guestRequest.current=request;
-  setGuestBusy(true);
-  try{
-   const guestbook=remoteEnabled()?await remoteRpc<State['guestbook']>('visitor.guestbook',{...request,visitorKey:recordKey,nickname:state.profile.nickname},true):[{...request,owner:'public',author:state.profile.nickname==='방문자'?'방문자':state.profile.nickname+' · 방문자',createdAt:Date.now()},...stateRef.current.guestbook];
-   setState(s=>({...s,guestbook}));setGuest('');guestRequest.current=null;notify('저장했습니다.');
-  }catch(error){notify(error instanceof Error?error.message:'방명록을 저장하지 못했어요.')}
-  finally{setGuestBusy(false)}
-  return;
- }setState(s=>({...s,guestbook:[{id:crypto.randomUUID(),owner:'local',ownerId:user.studentId,author:s.profile.nickname,body:guest.trim(),createdAt:Date.now()},...s.guestbook]}));setGuest('');notify('저장했습니다.')}}><label>방명록 내용<textarea placeholder="오늘의 서재에 한마디를 남겨 주세요." value={guest} onChange={e=>setGuest(e.target.value)} required maxLength={300} rows={3} disabled={guestBusy}/></label><button className="primary" aria-label="방명록 남기기" disabled={guestBusy}>인사 남기기<ArrowRight size={15}/></button></form><div className="guest-list">{state.guestbook.map(g=><article key={g.id}><Leaf size={18}/><div><p>{g.body}</p><small>{g.ownerId===user.studentId?state.profile.nickname:g.author} · {dateTime(g.createdAt)}</small></div>{(operator||(g.owner==='local'&&g.ownerId===user.studentId))&&<button className="icon-button" aria-label={`방명록 삭제 ${g.body}`} onClick={()=>setState(s=>({...s,guestbook:s.guestbook.filter(x=>x.id!==g.id)}))}><Trash2 size={15}/></button>}</article>)}</div></>}
+   {modal==='guest'&&<><p className="modal-description">{site.descriptions.guest}</p><form className="guest-form" onSubmit={async e=>{
+    e.preventDefault();if(!guest.trim()||guestBusy)return;
+    if(visitorKey){
+     const body=guest.trim();
+     const request=guestEdit?{id:guestEdit.id,body,revision:guestEdit.revision}:guestRequest.current?.body===body?guestRequest.current:{body,id:crypto.randomUUID()};
+     guestRequest.current=request;
+     setGuestBusy(true);
+     try{
+      let guestbook:Guest[];
+      if(remoteEnabled()){
+       guestbook=await remoteRpc<State['guestbook']>(guestEdit?'visitor.guestbook.update':'visitor.guestbook',{...request,visitorKey:recordKey,nickname:state.profile.nickname},true);
+       visitorLibraryVersion.current++;
+      }else{
+       guestbook=guestEdit?stateRef.current.guestbook.map(g=>g.id===guestEdit.id?{...g,body}:g):[{...request,owner:'public',visitorOwned:true,author:state.profile.nickname==='방문자'?'방문자':state.profile.nickname+' · 방문자',createdAt:Date.now()},...stateRef.current.guestbook];
+       localStorage.setItem(VISITOR_GUESTBOOK,JSON.stringify(guestbook));
+      }
+      setState(s=>({...s,guestbook}));setGuest('');setGuestEdit(null);guestRequest.current=null;notify('저장했습니다.');
+     }catch(error){notify(error instanceof Error?error.message:'방명록을 저장하지 못했어요.')}
+     finally{setGuestBusy(false)}
+     return;
+    }
+    setState(s=>({...s,guestbook:[{id:crypto.randomUUID(),owner:'local',ownerId:user.studentId,author:s.profile.nickname,body:guest.trim(),createdAt:Date.now()},...s.guestbook]}));setGuest('');notify('저장했습니다.');
+   }}><label>방명록 내용<textarea placeholder="오늘의 서재에 한마디를 남겨 주세요." value={guest} onChange={e=>setGuest(e.target.value)} required maxLength={300} rows={3} disabled={guestBusy}/></label><button className="primary" aria-label={guestEdit?'방명록 수정 저장':'방명록 남기기'} disabled={guestBusy}>{guestEdit?'수정 저장':'인사 남기기'}<ArrowRight size={15}/></button>{guestEdit&&<button type="button" className="outline" disabled={guestBusy} onClick={()=>{setGuestEdit(null);setGuest('');guestRequest.current=null}}>취소</button>}</form>
+    <div className="guest-list">{state.guestbook.map(g=><article key={g.id}><Leaf size={18}/><div><p>{g.body}</p><small>{g.ownerId===user.studentId?state.profile.nickname:g.author} · {dateTime(g.createdAt)}</small></div>
+     {visitorKey&&g.visitorOwned&&<button className="icon-button" disabled={guestBusy} aria-label={`방명록 수정 ${g.body}`} onClick={()=>{setGuestEdit(g);setGuest(g.body);guestRequest.current=null}}><Pencil size={15}/></button>}
+     {(operator||g.visitorOwned||(g.owner==='local'&&g.ownerId===user.studentId))&&<button className="icon-button" disabled={guestBusy} aria-label={`방명록 삭제 ${g.body}`} onClick={async()=>{
+      if(!visitorKey){setState(s=>({...s,guestbook:s.guestbook.filter(x=>x.id!==g.id)}));return}
+      setGuestBusy(true);
+      try{
+       let guestbook:Guest[];
+       if(remoteEnabled()){
+        guestbook=await remoteRpc<State['guestbook']>('visitor.guestbook.delete',{visitorKey:recordKey,id:g.id,revision:g.revision},true);
+        visitorLibraryVersion.current++;
+       }else{
+        guestbook=stateRef.current.guestbook.filter(x=>x.id!==g.id);
+        localStorage.setItem(VISITOR_GUESTBOOK,JSON.stringify(guestbook));
+       }
+       setState(s=>({...s,guestbook}));if(guestEdit?.id===g.id){setGuestEdit(null);setGuest('');guestRequest.current=null}
+       notify('글을 삭제했어요.');
+      }catch(error){notify(error instanceof Error?error.message:'방명록을 삭제하지 못했어요.')}
+      finally{setGuestBusy(false)}
+     }}><Trash2 size={15}/></button>}
+    </article>)}</div></>}
    {modal==='records'&&<>{visitorKey&&<p className="fine-print">{remoteEnabled()?'방문자 기록은 서버에 저장되고, 이 브라우저에서 다시 볼 수 있어요.':'방문자 독서 기록은 이 브라우저에 저장됩니다.'}</p>}<p className="modal-description">{site.descriptions.records}</p><div className="record-stats"><div><Clock3 size={19}/><strong>{clock(total)}</strong><span>누적 독서 시간 · 오늘 {Math.floor(today/60)}분</span></div><div><BookOpen size={19}/><strong>{state.sessions.length}</strong><span>완료한 독서 세션</span></div></div>{reading&&<div className="inline-note">지금 읽고 있어요 · {clock(seconds)} · 종료하면 아래에 저장됩니다.</div>}<ReadingGarden sessions={state.sessions} active={reading?state.active:null} now={pendingEnd?.cutoff??now}/><h3 className="section-title">최근의 독서</h3>{!state.sessions.length?<div className="empty-state"><BookOpen size={35} strokeWidth={1}/><p>독서 기록이 없습니다.<br/></p></div>:<ReadingRecordsList sessions={state.sessions} onChange={async(session,change:ReadingRecordChange)=>{
     const legacyVisitor=visitorKey&&session.studentId==='visitor';
     if(remoteEnabled()&&!legacyVisitor){
