@@ -46,14 +46,65 @@ function reportContent(r:OperatorReport){
  const posts=r.posts.filter(p=>p.type!=='memo'&&eligible(p));
  const notices=posts.filter(p=>p.type==='notice'||p.type==='prompt').sort(postOrder);
  const weeks=[...new Set(posts.filter(p=>p.type==='reading'||p.type==='mission').map(p=>p.week))].sort((a,b)=>a-b);
- const sections=[{title:'공지사항',posts:notices},...weeks.flatMap(week=>['reading','mission'].map(type=>({title:`${week}주차 ${type==='reading'?'독서 인증':'미션'}`,posts:posts.filter(p=>p.week===week&&p.type===type).sort(postOrder)})))];
+ const sections=[{title:'공지사항',posts:notices},...weeks.map(week=>({
+  title:`${week}주차`,
+  posts:['reading','mission'].flatMap(type=>posts.filter(p=>p.week===week&&p.type===type).sort(postOrder)),
+ }))];
  const memos=[...new Map([...(r.bookMemos||[]),...r.posts.filter(p=>p.type==='memo')].filter(p=>p.type==='memo'&&eligible(p)&&!!bookKey(r.cohort.bookTitle)&&bookKey(postBookTitle(p,[r.cohort]))===bookKey(r.cohort.bookTitle)).map(p=>[p.id,p])).values()].sort(postOrder);
  return{sections,memos,comments:(r.comments||[]).slice().sort((a,b)=>a.createdAt-b.createdAt||a.id.localeCompare(b.id))};
 }
 export function operatorReportHtml(r:OperatorReport){
  const {sections,memos,comments}=reportContent(r);
- const renderPost=(p:Post)=>`<article><header>${p.type==='memo'?'':`<h3>${esc(p.title)}</h3>`}<small>${typeName(p.type)} · ${esc(p.author)}${p.ownerId?` · ${esc(p.ownerId)}`:''} · ${esc(dateTime(p.createdAt))}${p.owner==='sample'?' · 합성 예시':''}</small></header>${safePhoto(p.photoDataUrl)?`<img class="post-image" src="${safePhoto(p.photoDataUrl)}" alt="게시글 첨부 사진">`:''}<p>${esc(p.body)}</p>${p.pageNumber===undefined?'':`<small>관련 쪽수: ${esc(String(p.pageNumber))}쪽</small>`}${p.quote?`<blockquote>${esc(p.quote)}</blockquote>`:''}${p.type==='memo'?'':comments.filter(c=>c.postId===p.id).map(c=>`<div class="comment"><small>댓글 · ${esc(c.author)} · ${esc(dateTime(c.createdAt))}</small><p>${esc(c.body)}</p>${safePhoto(c.photoDataUrl)?`<img src="${safePhoto(c.photoDataUrl)}" alt="${esc(c.author)}의 댓글 사진">`:''}</div>`).join('')}</article>`;
- return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>${esc(r.cohort.title)} · 독서클럽 결과보고</title><style>${fontStyles}@page{size:A4;margin:18mm}*{box-sizing:border-box}body{max-width:176mm;margin:auto;color:#253e32;font:10pt/1.8 "Pretendard","Malgun Gothic",sans-serif}h1{font:24pt "Pretendard",sans-serif;border-bottom:3px solid #315547;padding-bottom:15px}h2{font-size:15pt;margin-top:26px;break-after:avoid}h3{margin:0;font-size:12pt;break-after:avoid}.meta{background:#f0eee5;padding:16px}header{break-inside:avoid}article{border-bottom:1px solid #d4dbd4;padding:16px 0}article p,blockquote{white-space:pre-wrap;overflow-wrap:anywhere;orphans:3;widows:3}.comment{margin:15px 0 0 12px;padding:10px 12px;border-left:2px solid #d4dbd4}.post-image,.comment img{display:block;max-width:100%;max-height:110mm;object-fit:contain;break-inside:avoid}small,footer{color:#677468;font-size:9pt}button{padding:12px;background:#315547;color:white;border:0;margin:16px 0}footer{margin-top:25px;border-top:1px solid #ccc;padding-top:12px}.appendix{break-before:page}@media print{button{display:none}body{max-width:none}}</style></head><body><button onclick="window.print()">인쇄 / PDF로 저장</button><small>DASAN BOOKMATE · 독서클럽</small><h1>독서클럽 결과보고서</h1><div class="meta"><strong>${esc(r.cohort.title)}</strong><br>선정 도서: ${esc(r.cohort.bookTitle||'미설정')}<br>출력일: ${esc(dateTime(r.createdAt))} (Asia/Seoul)<br>수록 순서: 공지 → 주차별 독서 인증·댓글 → 미션·댓글 → 선정 도서 메모</div>${sections.filter(s=>s.posts.length).map(s=>`<section><h2>${esc(s.title)}</h2>${s.posts.map(renderPost).join('')}</section>`).join('')||'<p>수록할 게시글이 없습니다.</p>'}<section class="appendix"><h2>선정 도서 메모 모음</h2><p>${esc(r.cohort.bookTitle||'선정 도서 미설정')}</p>${memos.map(renderPost).join('')||'<p>선정 도서에 연결된 메모가 없습니다.</p>'}</section><footer>선택 기수의 공지·독서 인증·미션과 댓글·첨부 사진, 선정 도서에 연결된 전체 메모를 수록합니다. 메모는 원래 기수와 무관하게 도서 제목으로 모았습니다. 방명록은 제외합니다.${r.includeSamples?' 합성 예시 포함.':''}</footer></body></html>`;
+ const authorLine=(p:Post)=>`${esc(p.author)}${p.ownerId?` · ${esc(p.ownerId)}`:''} · ${esc(dateTime(p.createdAt))}${p.owner==='sample'?' · 합성 예시':''}`;
+ const renderPost=(p:Post)=>{
+  const photo=safePhoto(p.photoDataUrl);
+  const replies=comments.filter(c=>c.postId===p.id).map(c=>{
+   const image=safePhoto(c.photoDataUrl);
+   return `<div class="comment"><small>댓글 · ${esc(c.author)} · ${esc(dateTime(c.createdAt))}</small><p>${esc(c.body)}</p>${image?`<img src="${image}" alt="${esc(c.author)}의 댓글 사진">`:''}</div>`;
+  }).join('');
+  return `<article><header><h3>${esc(p.title)}</h3><small>${typeName(p.type)} · ${authorLine(p)}</small></header>${photo?`<img class="post-image" src="${photo}" alt="게시글 첨부 사진">`:''}<p>${esc(p.body)}</p>${p.pageNumber===undefined?'':`<small>쪽수: ${esc(String(p.pageNumber))}쪽</small>`}${p.quote?`<blockquote>${esc(p.quote)}</blockquote>`:''}${replies}</article>`;
+ };
+ const renderMemo=(p:Post)=>`<article class="report-memo"><header><span class="memo-page">쪽수: ${p.pageNumber===undefined?'미지정':`${esc(String(p.pageNumber))}쪽`}</span></header>${p.quote?`<blockquote class="memo-quotation"><span class="quotation-text">${esc(p.quote)}</span></blockquote>`:''}<div class="memo-reflection"><span class="reply-mark" aria-hidden="true">┗</span><div><header><strong>감상</strong><small>${authorLine(p)}</small></header><p>${esc(p.body)}</p></div></div></article>`;
+ return `<!doctype html>
+ <html lang="ko"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer">
+ <title>${esc(r.cohort.title)} · 독서클럽 결과보고</title>
+ <style>
+ ${fontStyles}
+ @page{size:A4;margin:18mm}
+ *{box-sizing:border-box}
+ body{max-width:176mm;margin:auto;color:#253e32;font:10pt/1.8 "Pretendard","Malgun Gothic",sans-serif}
+ h1{font:24pt "Pretendard",sans-serif;border-bottom:3px solid #315547;padding-bottom:15px}
+ h2{font-size:15pt;margin-top:26px;break-after:avoid}
+ h3{margin:0;font-size:12pt;break-after:avoid}
+ .meta{background:#f0eee5;padding:16px}
+ header{break-inside:avoid;break-after:avoid}
+ article{border-bottom:1px solid #d4dbd4;padding:16px 0}
+ article p,blockquote{white-space:pre-wrap;overflow-wrap:anywhere;orphans:3;widows:3}
+ .comment{margin:15px 0 0 12px;padding:10px 12px;border-left:2px solid #d4dbd4}
+ .post-image,.comment img{display:block;max-width:100%;max-height:110mm;object-fit:contain;break-inside:avoid}
+ small{color:#677468;font-size:9pt}
+ button{padding:12px;background:#315547;color:white;border:0;margin:16px 0}
+ .appendix{break-before:page}
+ .appendix h2{margin-bottom:4px}
+ .memo-book-title{margin:0 0 9px;font-size:12pt;font-weight:600;break-after:avoid}
+ .memo-page{font-weight:600;font-size:10pt}
+ .memo-quotation{position:relative;margin:10px 0;padding:10px 30px 12px;background:#f6f4ee;color:#3c4e41;font:11pt/1.8 "Ridibatang",Batang,serif;break-inside:avoid;break-after:avoid}
+ .memo-quotation::before,.memo-quotation::after{position:absolute;color:#879481;font:29pt/1 Georgia,serif}
+ .memo-quotation::before{content:"“";left:8px;top:7px}
+ .memo-quotation::after{content:"”";right:8px;bottom:0}
+ .memo-reflection{position:relative;padding-left:25px;margin:10px 0 0 13px}
+ .reply-mark{position:absolute;left:0;top:0;color:#81907e;font-size:15pt;line-height:1.25}
+ .memo-reflection header{line-height:1.5}
+ .memo-reflection header small{display:block}
+ .memo-reflection p{margin:6px 0 0}
+ @media print{button{display:none}body{max-width:none}.memo-quotation{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+ </style></head><body>
+ <button onclick="window.print()">인쇄 / PDF로 저장</button><small>DASAN BOOKMATE · 독서클럽</small>
+ <h1>독서클럽 결과보고서</h1>
+ <div class="meta"><strong>${esc(r.cohort.title)}</strong><br>주제도서: ${esc(r.cohort.bookTitle||'미설정')}<br>출력일: ${esc(dateTime(r.createdAt))} (Asia/Seoul)</div>
+ ${sections.filter(s=>s.posts.length).map(s=>`<section><h2>${esc(s.title)}</h2>${s.posts.map(renderPost).join('')}</section>`).join('')||'<p>수록할 게시글이 없습니다.</p>'}
+ <section class="appendix"><h2>책 속 메모</h2><p class="memo-book-title">${esc(r.cohort.bookTitle||'주제도서 미설정')}</p>${memos.map(renderMemo).join('')||'<p>메모가 없습니다.</p>'}</section>
+ </body></html>`;
 }
 export async function operatorReportWorkbook(r:OperatorReport){
  const {default:ExcelJS}=await import('exceljs');const wb=new ExcelJS.Workbook();wb.creator='DASAN BOOKMATE';wb.title=`${r.cohort.title} · ${r.cohort.bookTitle} · 독서클럽 결과보고서`;wb.created=new Date(r.createdAt);

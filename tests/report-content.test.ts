@@ -9,10 +9,24 @@ const post=(id:string,type:Post['type'],week=1,extra:Partial<Post>={}):Post=>({i
 const report=():OperatorReport=>({cohort:{id:'cohort-default',title:'기수',bookTitle:'선정 책',requiredWeeks:[1,2],participantIds:[],archived:false},createdAt:1000,includeSamples:false,students:[],sessions:[],posts:[post('mission1','mission'),post('read2','reading',2),post('read1','reading'),post('notice','notice',7,{createdAt:0}),post('prompt','prompt',3),post('memo','memo',1,{bookTitle:'선정 책'}),post('wrong-memo','memo',1,{bookTitle:'다른 책'})]});
 afterEach(()=>{vi.unstubAllGlobals();vi.restoreAllMocks()});
 it('exports notices, weekly reading and mission posts with comments, then selected-book memos without operational tables',async()=>{
- const r={...report(),comments:[{id:'comment',postId:'read1',author:'댓글쓴이',body:'=댓글 <내용>',createdAt:9}],bookMemos:[post('memo','memo',1,{bookTitle:'선정 책'}),post('library-memo','memo',1,{scope:'library',bookTitle:' 선정 책 ',createdAt:3})]};
+ const r={...report(),comments:[{id:'comment',postId:'read1',author:'댓글쓴이',body:'=댓글 <내용>',createdAt:9}],bookMemos:[post('memo','memo',1,{bookTitle:'선정 책',pageNumber:12,quote:'마음에 남은 <문장>'}),post('library-memo','memo',1,{scope:'library',bookTitle:' 선정 책 ',createdAt:3})]};
+ // The legacy memo in posts and the same memo in bookMemos have identical content.
+ r.posts=r.posts.map(p=>p.id==='memo'?r.bookMemos[0]:p);
  const html=operatorReportHtml(r);const ordered=['body-notice','body-prompt','body-read1','=댓글 &lt;내용&gt;','body-mission1','body-read2','body-memo','body-library-memo'];
  for(let i=1;i<ordered.length;i++)expect(html.indexOf(ordered[i])).toBeGreaterThan(html.indexOf(ordered[i-1]));
  expect(html.match(/body-memo/g)).toHaveLength(1);expect(html).not.toContain('body-wrong-memo');expect(html).not.toContain('<table');expect(html).not.toContain('운영 결과');expect(html).not.toContain('참가자 독서 기록');
+ expect(html.match(/<h2>1주차<\/h2>/g)).toHaveLength(1);
+ expect(html).toContain('<h2>2주차</h2>');
+ expect(html).toContain('주제도서: 선정 책');
+ expect(html).toContain('출력일:');
+ expect(html).not.toContain('수록 순서');
+ expect(html).not.toContain('선택 기수의 공지');
+ expect(html).toContain('<h2>책 속 메모</h2><p class="memo-book-title">선정 책</p>');
+ const appendix=html.slice(html.indexOf('<section class="appendix">'));
+ expect(appendix.indexOf('쪽수: 12쪽')).toBeLessThan(appendix.indexOf('마음에 남은 &lt;문장&gt;'));
+ expect(appendix.indexOf('마음에 남은 &lt;문장&gt;')).toBeLessThan(appendix.indexOf('body-memo'));
+ expect(appendix).toContain('<span class="reply-mark" aria-hidden="true">┗</span>');
+ expect(appendix.match(/class="memo-quotation"/g)).toHaveLength(1);
  const wb=await operatorReportWorkbook(r);expect(wb.worksheets.map(s=>s.name)).toEqual(['게시글','댓글','선정 도서 메모']);
  expect(wb.getWorksheet('게시글')!.getColumn(1).values.slice(2)).toEqual(['notice','prompt','read1','mission1','read2']);
  expect(wb.getWorksheet('댓글')!.getCell('E2').value).toBe("'=댓글 <내용>");expect(wb.getWorksheet('선정 도서 메모')!.getColumn(1).values.slice(2)).toEqual(['memo','library-memo']);
