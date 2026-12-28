@@ -1,5 +1,43 @@
 import {it,expect} from 'vitest';
 import {createBookmateBackend,createMemoryHost,passwordCrypto} from '../apps-script/backend';
+it('transfers browser-owned reading and writing only after successful login and only once',()=>{
+ const {rpc,host,enter,now}=fixture();
+ const owner=enter('123','Reader');
+ const visitorKey='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa';
+ const visitor={visitorKey,nickname:'책친구'};
+ const session={id:'guest-reading',startedAt:900000,endedAt:960000,seconds:60,day:'2026-12-14',bookTitle:'책'};
+ const post={id:'guest-note',week:1,type:'memo',title:'',body:'감상',pageNumber:4,bookTitle:'책'};
+ expect(rpc('visitor.reading.save',{...visitor,session,post}).ok).toBe(true);
+ expect(rpc('visitor.guestbook',{...visitor,id:'greeting',body:'인사'}).ok).toBe(true);
+ now(1_012_000);
+ expect(rpc('visitor.post',{...visitor,post:{id:'weekly',week:1,type:'reading',title:'인증',body:'내용'}}).ok).toBe(true);
+ const login={studentId:'123',name:'Reader',password:'password8',visitorKey,includeLibrary:true};
+ expect(rpc('auth.enter',{...login,password:'wrong-password'}).ok).toBe(false);
+ expect(rpc('visitor.reading',visitor).data).toHaveLength(1);
+ const state=rpc('auth.enter',login).data.library.state;
+ expect(state.sessions).toMatchObject([{id:session.id,studentId:'123',seconds:60}]);
+ expect(state.posts.map((p:any)=>p.ownerId)).toEqual(['123','123']);
+ expect(state.guestbook[0].ownerId).toBe('123');
+ expect(rpc('visitor.reading',visitor).data).toEqual([]);
+ expect(rpc('auth.enter',login).data.library.state.sessions).toHaveLength(1);
+ expect(host.inspect()!.settings.cohorts[0].participantIds).toContain('123');
+ expect(rpc('marathon.list',{},owner.token).data.rows.filter((row:any)=>row.seconds>0)).toHaveLength(1);
+});
+it('carries a temporary wave on existing position updates without adding persistent writes',()=>{
+ const {rpc,host,enter,now}=fixture();
+ const reader=enter('123','Reader');
+ const visitorKey='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa';
+ const waveId='bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb';
+ const pose={x:1,z:2,yaw:0,color:'#344d81',seatId:null,reading:false,bookTitle:''};
+ const before=host.inspect();
+ rpc('visitor.presence',{...pose,visitorKey,waveId});
+ expect(rpc('presence.sync',pose,reader.token).data[0]).toMatchObject({waving:true});
+ now(1_003_000);
+ rpc('visitor.presence',{...pose,visitorKey,waveId});
+ now(1_004_001);
+ expect(rpc('presence.sync',pose,reader.token).data[0]).not.toHaveProperty('waving');
+ expect(host.inspect()).toEqual(before);
+});
 it('bounds repeated visitor requests before reading the database and caches daily visit counts',()=>{
  const {rpc,host,now}=fixture();
  const visitorKey='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa';

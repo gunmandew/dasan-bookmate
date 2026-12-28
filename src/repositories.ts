@@ -6,7 +6,7 @@ import {randomKoriId,validKoriId} from './kori';
 import {canOperate,assertOperator,postCohort,loadOperatorState,registerSubmission} from './operator';
 import {loadState,SEED,STORAGE_KEY,type State} from './data';
 export type Member={studentId:string;name:string;nickname:string;role?:'student'|'operator'};
-export type AuthInput=Member&{password?:string;inviteCode?:string;resetCode?:string;rememberMe?:boolean};
+export type AuthInput=Member&{password?:string;inviteCode?:string;resetCode?:string;rememberMe?:boolean;visitorKey?:string};
 export interface AuthRepository{enter(input:AuthInput):Promise<Member>;current():Promise<Member|null>;leave():Promise<void>;update?(nickname:string):Promise<Member>}
 export interface LibraryRepository{load(member:Member):Promise<State>;save(studentId:string,state:State,basis?:State):Promise<void>}
 export const MEMBERS_KEY='dasan-bookmate-members-v1',CURRENT_MEMBER_KEY='dasan-bookmate-current-member-v1',LEGACY_OWNER_KEY='dasan-bookmate-legacy-owner-v1',SHARED_BOARD_KEY='dasan-bookmate-board-v1';

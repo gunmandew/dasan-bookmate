@@ -238,7 +238,7 @@ function LibraryApp({user,initial,initialSettings,onLogout,onMemberChange,visito
   finally{setSoundBusy(false)}
  };
  const openProfile=()=>{setNickname(visitorKey?state.profile.nickname:user.nickname);setAvatar(state.profile.color);setPortrait(state.profile.koriId);setModal('profile')};
- return <div className="immersive-app"><ImmersiveView onLogin={visitorKey&&!reading?openLogin:undefined} onToggleView={()=>setTwoD(value=>!value)} peerCount={remoteEnabled()&&!twoD?peerCount:undefined} host={host} twoD={twoD} ready={ready} blocked={tabOwner!=='owner'} nickname={state.profile.nickname} koriId={state.profile.koriId} color={state.profile.color} seat={seat} near={near} station={station} position={position} reading={reading} recover={recover} seconds={seconds} sound={muted?'off':ambienceSound} soundBusy={soundBusy} site={site} operatorEnabled={operator} controlsPaused={!!pendingLogin||!!modal||!!readingForm} onPanel={panel=>panel==='profile'?openProfile():setModal(panel)} onInteract={()=>seat?stand():station?openStation(station):near&&chooseSeat(near)} onStart={startReading} onStop={()=>requestEnd()} onStand={stand} onSound={sound=>void toggleSound(sound)} onZoom={delta=>engine.current?.changeZoom(delta)} onResetCamera={()=>engine.current?.resetCamera()} onTouch={(x,z)=>engine.current?.touch(x,z)}/>
+ return <div className="immersive-app"><ImmersiveView onWave={()=>engine.current?.wave()} onLogin={visitorKey&&!reading?openLogin:undefined} onToggleView={()=>setTwoD(value=>!value)} peerCount={remoteEnabled()&&!twoD?peerCount:undefined} host={host} twoD={twoD} ready={ready} blocked={tabOwner!=='owner'} nickname={state.profile.nickname} koriId={state.profile.koriId} color={state.profile.color} seat={seat} near={near} station={station} position={position} reading={reading} recover={recover} seconds={seconds} sound={muted?'off':ambienceSound} soundBusy={soundBusy} site={site} operatorEnabled={operator} controlsPaused={!!pendingLogin||!!modal||!!readingForm} onPanel={panel=>panel==='profile'?openProfile():setModal(panel)} onInteract={()=>seat?stand():station?openStation(station):near&&chooseSeat(near)} onStart={startReading} onStop={()=>requestEnd()} onStand={stand} onSound={sound=>void toggleSound(sound)} onZoom={delta=>engine.current?.changeZoom(delta)} onResetCamera={()=>engine.current?.resetCamera()} onTouch={(x,z)=>engine.current?.touch(x,z)}/>
   <output data-testid="position" className="sr-only">{position.x.toFixed(1)}, {position.z.toFixed(1)}</output>
   {tabOwner==='blocked'&&<div className="duplicate-tab" role="dialog" aria-modal="true" aria-label="다중 탭 이용 안내"><BookOpen size={40}/><h2>이미 다른 탭에서 서재를 이용하고 있어요.</h2><p>독서 기록이 겹치지 않도록 한 탭에서만 사용할 수 있어요.<br/>다른 서재 탭을 닫고 이 페이지를 새로고침해 주세요.</p><button autoFocus className="primary" onClick={()=>location.reload()}>다시 확인하기</button></div>}
   {saveError&&<div className="storage-error" role="alert">{remoteEnabled()?(saveErrorMessage||'서버에 아직 저장되지 않은 변경 사항이 있어요. 다시 저장해 주세요. 다른 기기와 충돌한 경우 입력 내용을 복사한 뒤 새로고침해 주세요.'):'브라우저 저장 공간이 부족하거나 차단되어 변경 사항을 저장하지 못했습니다. 기록을 내보내고 저장 공간을 확인해 주세요.'}<button className="outline" disabled={retryingSave} onClick={async()=>{setRetryingSave(true);try{await libraryRepository.save(user.studentId,stateRef.current);setSaveError(false)}catch(error){setSaveError(true);setSaveErrorMessage(error instanceof Error?error.message:'저장하지 못했어요.')}finally{setRetryingSave(false)}}}>{retryingSave?'저장 중…':'다시 저장'}</button></div>}
@@ -247,10 +247,35 @@ function LibraryApp({user,initial,initialSettings,onLogout,onMemberChange,visito
    loginBusyRef.current=true;
    setLoginBusy(true);
    try{
-    const entry=signedEntry.current??await loadEntry(input);
+    const entry=signedEntry.current??await loadEntry({...input,visitorKey:recordKey});
     if(!entry)throw new Error('로그인하지 못했어요.');
     signedEntry.current=entry;
     const result=await pendingLogin.save(entry);
+    if(visitorKey){
+     const saved=loadVisitorReading();
+     const localGuests=remoteEnabled()?[]:loadVisitorGuestbook();
+     if(saved.sessions.length||saved.memos.length||localGuests.length){
+      const own={owner:'local',ownerId:result.user.studentId,author:result.initial.profile.nickname,visitorOwned:undefined};
+      const merge=<T extends {id:string},>(current:T[],extra:T[])=>{
+       const seen=new Set(current.map(item=>item.id));
+       return [...current,...extra.filter(item=>!seen.has(item.id))];
+      };
+      const initial=result.initial;
+      const merged={...initial,
+       sessions:merge(initial.sessions,saved.sessions.map(session=>({...session,studentId:result.user.studentId,visitorNickname:undefined}))).sort((a,b)=>b.startedAt-a.startedAt),
+       posts:merge(initial.posts,saved.memos.map(post=>({...post,...own}))),
+       guestbook:merge(initial.guestbook,localGuests.map(guest=>({...guest,...own}))),
+       lastBookTitle:initial.lastBookTitle??saved.lastBookTitle,
+      };
+      await libraryRepository.save(result.user.studentId,merged,initial);
+      result.initial=merged;
+     }
+     try{
+      localStorage.removeItem(VISITOR_READING);
+      localStorage.removeItem(VISITOR_GUESTBOOK);
+      if(localStorage.getItem(VISITOR_RECORD_KEY)===recordKey)localStorage.removeItem(VISITOR_RECORD_KEY);
+     }catch{/* The server has already transferred the records. */}
+    }
     signedEntry.current=null;
     onUpgrade(result);
    }catch(error){signedEntry.current=null;throw error}
@@ -327,7 +352,7 @@ function LibraryApp({user,initial,initialSettings,onLogout,onMemberChange,visito
    }}><label>방명록 내용<textarea placeholder="오늘의 서재에 한마디를 남겨 주세요." value={guest} onChange={e=>setGuest(e.target.value)} required maxLength={300} rows={3} disabled={guestBusy}/></label><button className="primary" aria-label={guestEdit?'방명록 수정 저장':'방명록 남기기'} disabled={guestBusy}>{guestEdit?'수정 저장':'인사 남기기'}<ArrowRight size={15}/></button>{guestEdit&&<button type="button" className="outline" disabled={guestBusy} onClick={()=>{setGuestEdit(null);setGuest('');guestRequest.current=null}}>취소</button>}</form>
     <div className="guest-list">{state.guestbook.map(g=><article key={g.id}><Leaf size={18}/><div><p>{g.body}</p><small>{g.ownerId===user.studentId?state.profile.nickname:g.author} · {dateTime(g.createdAt)}</small></div>
      {visitorKey&&g.visitorOwned&&<button className="icon-button" disabled={guestBusy} aria-label={`방명록 수정 ${g.body}`} onClick={()=>{setGuestEdit(g);setGuest(g.body);guestRequest.current=null}}><Pencil size={15}/></button>}
-     {(operator||g.visitorOwned||(g.owner==='local'&&g.ownerId===user.studentId))&&<button className="icon-button" disabled={guestBusy} aria-label={`방명록 삭제 ${g.body}`} onClick={async()=>{
+     {(operator||g.visitorOwned||(g.ownerId===user.studentId&&['local','visitor'].includes(g.owner)))&&<button className="icon-button" disabled={guestBusy} aria-label={`방명록 삭제 ${g.body}`} onClick={async()=>{
       if(!visitorKey){setState(s=>({...s,guestbook:s.guestbook.filter(x=>x.id!==g.id)}));return}
       setGuestBusy(true);
       try{

@@ -618,7 +618,7 @@ var BookmateGas = (() => {
   var SITE = {
     title: "\uB2E4\uC0B0\uC758 \uC11C\uC7AC",
     menus: { memos: "\uCC45 \uC18D \uBA54\uBAA8", board: "\uAC8C\uC2DC\uD310", marathon: "\uBA85\uC608\uC758 \uC804\uB2F9", guest: "\uBC29\uBA85\uB85D", records: "\uB3C5\uC11C \uAE30\uB85D" },
-    panels: { desk: "\uAE30\uB85D \uB0A8\uAE30\uAE30", memos: "\uCC45 \uC18D \uBA54\uBAA8", board: "\uAC8C\uC2DC\uD310", marathon: "\uBA85\uC608\uC758 \uC804\uB2F9", guest: "\uBC29\uBA85\uB85D", records: "\uB3C5\uC11C \uAE30\uB85D", profile: "\uD504\uB85C\uD544", settings: "\uC124\uC815", help: "\uC870\uC791 \uBC29\uBC95", seats: "\uC88C\uC11D", recover: "\uC9C4\uD589 \uC911 \uB3C5\uC11C", export: "\uB0B4\uBCF4\uB0B4\uAE30", operator: "\uC6B4\uC601\uC790 \uD398\uC774\uC9C0" }
+    panels: { desk: "\uAE30\uB85D \uB0A8\uAE30\uAE30", memos: "\uCC45 \uC18D \uBA54\uBAA8", board: "\uAC8C\uC2DC\uD310", marathon: "\uBA85\uC608\uC758 \uC804\uB2F9", guest: "\uBC29\uBA85\uB85D", records: "\uB3C5\uC11C \uAE30\uB85D", profile: "\uD504\uB85C\uD544", settings: "\uC124\uC815", help: "\uB3C4\uC6C0\uB9D0", seats: "\uC88C\uC11D", recover: "\uC9C4\uD589 \uC911 \uB3C5\uC11C", export: "\uB0B4\uBCF4\uB0B4\uAE30", operator: "\uC6B4\uC601\uC790 \uD398\uC774\uC9C0" }
   };
 
   // src/core.ts
@@ -1000,6 +1000,43 @@ var BookmateGas = (() => {
       state.guestbook = currentGuests(d);
       return { state, revision: row?.revision ?? 0 };
     }
+    function transferVisitor(d, account, visitor) {
+      var _a;
+      const source = d.personal.find((row) => row.studentId === visitor.studentId);
+      if (source?.state.sessions.length) {
+        let target = d.personal.find((row) => row.studentId === account.studentId);
+        if (!target) {
+          target = { studentId: account.studentId, state: emptyPersonal(account), revision: 0 };
+          d.personal.push(target);
+        }
+        const ids = new Set(target.state.sessions.map((session) => session.id));
+        if (target.state.active) ids.add(target.state.active.id);
+        for (const session of source.state.sessions) {
+          if (ids.has(session.id)) continue;
+          const { visitorNickname, ...record } = session;
+          target.state.sessions.push({ ...record, studentId: account.studentId });
+          ids.add(session.id);
+        }
+        target.state.sessions.sort((a, b) => b.startedAt - a.startedAt);
+        (_a = target.state).lastBookTitle ?? (_a.lastBookTitle = target.state.sessions.find((s) => s.bookTitle)?.bookTitle);
+        target.revision++;
+        source.state.sessions = [];
+        source.revision++;
+      }
+      for (const post of d.posts) {
+        if (post.ownerId !== visitor.studentId) continue;
+        post.ownerId = account.studentId;
+        post.author = author(account);
+        post.revision++;
+        const club = d.settings.cohorts.find((c) => c.id === cohortId(post));
+        if (club && !club.archived && (post.type === "reading" || post.type === "mission")) enroll(d, account, club.id);
+      }
+      for (const guest of d.guestbook) {
+        if (guest.ownerId !== visitor.studentId) continue;
+        guest.ownerId = account.studentId;
+        guest.revision++;
+      }
+    }
     function dispatch(d, r, uploaded, deleted) {
       const p = object(r.payload ?? {});
       if (r.action === "auth.enter") {
@@ -1044,6 +1081,7 @@ var BookmateGas = (() => {
           }
         }
         d.failures = d.failures.filter((f2) => f2.key !== key);
+        if (p.visitorKey !== void 0) transferVisitor(d, account, visitorIdentity(p));
         const auth = issue(d, account, p.rememberMe === true);
         if (p.includeLibrary !== true) return auth;
         const library = publicResponse(d, { ...stateFor(d, account), settings: d.settings }, account);
@@ -1328,9 +1366,12 @@ var BookmateGas = (() => {
       const color = validCoatColor(p.color) ? p.color : DEFAULT_COAT, seatId = p.seatId === null || p.seatId === void 0 ? null : text(p.seatId, 40);
       if (seatId && !/^(?:[1-6]-[1-4]|beanbag-[1-4])$/.test(seatId)) fail("VALIDATION");
       const peer = { id: m.publicId, nickname: author(m), x, z, yaw, color, seatId, reading: p.reading, bookTitle: p.reading && p.bookTitle !== void 0 ? text(p.bookTitle, 200) : "" };
+      const previous = rows.find((row) => row.accountId === m.studentId);
+      const waveId = p.waveId === void 0 ? previous?.waveId : presenceLease(p.waveId);
+      const waveUntil = waveId && waveId !== previous?.waveId ? now + 4e3 : previous?.waveUntil;
       const live = rows.filter((row) => row.accountId !== m.studentId);
-      const peers = live.map((row) => ({ ...row.peer, remainingMs: Math.min(presenceTtl, row.expiresAt - now), ...visitor ? { nickname: row.nickname || "\uC811\uC18D\uC790", bookTitle: "" } : {} }));
-      writePresence([...live, { accountId: m.studentId, nickname: m.nickname, expiresAt: now + presenceTtl, leaseId, peer }]);
+      const peers = live.map((row) => ({ ...row.peer, remainingMs: Math.min(presenceTtl, row.expiresAt - now), ...row.waveUntil && row.waveUntil > now ? { waving: true } : {}, ...visitor ? { nickname: row.nickname || "\uC811\uC18D\uC790", bookTitle: "" } : {} }));
+      writePresence([...live, { accountId: m.studentId, nickname: m.nickname, expiresAt: now + presenceTtl, leaseId, peer, waveId, waveUntil }]);
       return peers;
     }
     function presenceEpoch() {

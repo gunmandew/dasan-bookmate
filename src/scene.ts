@@ -20,6 +20,15 @@ export class LibraryScene{
  private stationSigns=new Map<string,T.Sprite>();
  private frontBoards:FrontBoards;
  private peers:PeerAvatars;
+ private waveId?:string;
+ private waveUntil=0;
+ wave(){
+  const now=performance.now();
+  if(now<this.waveUntil)return;
+  this.waveId=crypto.randomUUID();
+  this.waveUntil=now+4000;
+  this.bookLabel.dataset.waving='true';
+ }
  private bookLabel=document.createElement('div');private labelAnchor=new T.Vector3();
  constructor(private host:HTMLElement,options:SceneOptions,private hooks:Hooks){
   this.options=options;this.renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
@@ -148,7 +157,7 @@ export class LibraryScene{
   if(options.paused)this.keys.clear();
  }
  touch(x:number,z:number){this.input={x,z}}
- presencePose(){return{x:this.cat.position.x,z:this.cat.position.z,yaw:this.cat.rotation.y,color:this.options.color,seatId:this.options.seat?.id??null,reading:this.options.reading,bookTitle:this.options.bookTitle??''}}
+ presencePose(){return{x:this.cat.position.x,z:this.cat.position.z,yaw:this.cat.rotation.y,color:this.options.color,seatId:this.options.seat?.id??null,reading:this.options.reading,bookTitle:this.options.bookTitle??'',waveId:this.waveId}}
  updatePeers(peers:Peer[]){if(!this.disposed)this.peers.update(peers)}
  changeZoom(delta:number){this.zoom=T.MathUtils.clamp(this.zoom+delta,.8,1.5);this.size()}
  resetCamera(){this.orbit={...DEFAULT_ORBIT};this.zoom=1;this.size()}
@@ -179,7 +188,12 @@ export class LibraryScene{
    if(nearest?.id!==this.nearSeat?.id){this.nearSeat=nearest;this.hooks.near(nearest)}this.hooks.position({...this.pos});
    const station=nearbyStation(this.pos);if(station?.id!==this.activeStation?.id){this.activeStation=station;this.hooks.nearStation(station)}
   }
-  if(this.options.reading&&this.options.bookTitle?.trim()){this.body.updateWorldMatrix(true,false);this.labelAnchor.set(0,2.42,0);this.body.localToWorld(this.labelAnchor);this.camera.updateMatrixWorld();this.labelAnchor.project(this.camera);const visible=this.labelAnchor.z>-1&&this.labelAnchor.z<1&&Math.abs(this.labelAnchor.x)<1&&Math.abs(this.labelAnchor.y)<1;this.bookLabel.hidden=!visible;if(visible){this.bookLabel.style.left=((this.labelAnchor.x+1)*this.host.clientWidth/2)+'px';this.bookLabel.style.top=((-this.labelAnchor.y+1)*this.host.clientHeight/2)+'px';}}
+  if(this.waveId&&performance.now()>=this.waveUntil){
+   this.waveId=undefined;
+   delete this.bookLabel.dataset.waving;
+   this.bookLabel.hidden=!this.bookLabel.textContent;
+  }
+  if(this.waveId||this.options.reading&&this.options.bookTitle?.trim()){this.body.updateWorldMatrix(true,false);this.labelAnchor.set(0,2.42,0);this.body.localToWorld(this.labelAnchor);this.camera.updateMatrixWorld();this.labelAnchor.project(this.camera);const visible=this.labelAnchor.z>-1&&this.labelAnchor.z<1&&Math.abs(this.labelAnchor.x)<1&&Math.abs(this.labelAnchor.y)<1;this.bookLabel.hidden=!visible;if(visible){this.bookLabel.style.left=((this.labelAnchor.x+1)*this.host.clientWidth/2)+'px';this.bookLabel.style.top=((-this.labelAnchor.y+1)*this.host.clientHeight/2)+'px';}}
   this.camera.updateMatrixWorld();this.peers.render(this.camera,dt,this.options.reduced);this.renderer.render(this.scene,this.camera);this.frame=requestAnimationFrame(this.animate);
  };
  dispose(){this.peers.dispose();this.frontBoards.dispose();this.disposed=true;cancelAnimationFrame(this.frame);this.resize.disconnect();window.removeEventListener('keydown',this.keyDown);window.removeEventListener('keyup',this.keyUp);window.removeEventListener('blur',this.blur);this.renderer.domElement.removeEventListener('pointerup',this.click);this.renderer.domElement.removeEventListener('wheel',this.wheel);this.renderer.domElement.removeEventListener('pointerdown',this.pointerDown);this.renderer.domElement.removeEventListener('pointermove',this.pointerMove);this.renderer.domElement.removeEventListener('pointercancel',this.endDrag);this.renderer.domElement.removeEventListener('lostpointercapture',this.endDrag);this.renderer.domElement.removeEventListener('contextmenu',this.contextMenu);this.scene.traverse(o=>{if(o instanceof T.Mesh){o.geometry.dispose();const materials=Array.isArray(o.material)?o.material:[o.material];for(const m of materials)m.dispose()}if(o instanceof T.Sprite){o.material.map?.dispose();o.material.dispose()}});this.fur.dispose();this.renderer.dispose();this.renderer.domElement.remove();this.bookLabel.remove()}

@@ -8,8 +8,9 @@ export type PresencePose = {
   seatId: string | null;
   reading: boolean;
   bookTitle: string;
+  waveId?: string;
 };
-export type Peer = PresencePose & {id: string; nickname: string};
+export type Peer = PresencePose & {id: string; nickname: string; waving?:boolean};
 const REFRESH_MS = 750;
 const EMPTY_ROOM_MS = 2200;
 const BACKGROUND_MS = 3500;

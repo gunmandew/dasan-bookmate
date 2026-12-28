@@ -5,6 +5,39 @@ async function bridge(context:BrowserContext,api:ReturnType<typeof createBookmat
 async function enter(page:Page,id:string,name:string,password='readpass'){await page.getByLabel('학번',{exact:true}).fill(id);await page.getByLabel('이름',{exact:true}).fill(name);await page.getByLabel('비밀번호',{exact:true}).fill(password);await page.getByRole('button',{name:'서재 입장',exact:true}).click();await page.getByRole('button',{name:'프로필 설정'}).waitFor()}
 async function twoD(page:Page){await page.getByRole('button',{name:'환경 설정',exact:true}).click();await page.getByLabel('2D 모드').check();await page.keyboard.press('Escape')}
 
+test('a visitor waves to another browser and keeps the reading on signing in',async({browser})=>{
+ test.setTimeout(90000);
+ const host=createMemoryHost();
+ const api=createBookmateBackend(host);
+ api.setup_({name:'Owner',password:'initial-operator-password'});
+ const visitorKey='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa';
+ const now=Date.now();
+ const session={id:'visit',startedAt:now-60000,endedAt:now,seconds:60,day:'2026-12-14',bookTitle:'방문자 책'};
+ expect(api.bookmate({action:'visitor.reading.save',payload:{visitorKey,session}}).ok).toBe(true);
+ const a=await browser.newContext(),b=await browser.newContext();
+ try{
+  await bridge(a,api);await bridge(b,api);
+  await a.addInitScript(key=>localStorage.setItem('dasan-bookmate-visitor-record-key',key),visitorKey);
+  const page=await a.newPage(),other=await b.newPage();
+  await Promise.all([page.goto('/'),other.goto('/')]);
+  await expect(other.locator('.peer-label')).toBeVisible({timeout:15000});
+  await page.getByRole('button',{name:'인사하기'}).click();
+  await expect(page.locator('.world-book-label:not(.peer-label)[data-waving]')).toBeVisible();
+  await expect(other.locator('.peer-label[data-waving]')).toBeVisible({timeout:6000});
+  await expect(other.locator('.peer-label[data-waving]')).toHaveCount(0,{timeout:8000});
+  await other.close();
+  await page.getByRole('button',{name:'로그인',exact:true}).click();
+  await page.getByLabel('학번',{exact:true}).fill('30123');
+  await page.getByLabel('이름',{exact:true}).fill('새 독자');
+  await page.getByLabel('비밀번호',{exact:true}).fill('readpass');
+  await page.getByRole('button',{name:'서재 입장',exact:true}).click();
+  await expect(page.getByRole('dialog',{name:'로그인'})).toHaveCount(0,{timeout:25000});
+  await page.getByRole('button',{name:'2D 서재로 전환'}).click();
+  await page.getByRole('button',{name:'내 독서 기록',exact:true}).click();
+  await expect(page.getByTestId('session-record')).toContainText('방문자 책');
+ }finally{await Promise.all([a.close(),b.close()])}
+});
+
 test('two readers in separate browsers see each other and the active book', async ({browser}) => {
   test.setTimeout(150000);
   const host = createMemoryHost();

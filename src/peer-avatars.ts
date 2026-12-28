@@ -35,7 +35,7 @@ export class PeerAvatars{
     avatar.fromZ=avatar.root.position.z;
    }
    avatar.sampleAt=received;
-   avatar.peer=peer;avatar.coat.color.set(peer.color);avatar.name.textContent=peer.nickname;avatar.title.textContent=peer.reading&&peer.bookTitle?`📖 ${peer.bookTitle}`:'';avatar.title.hidden=!avatar.title.textContent;avatar.label.title=[peer.nickname,avatar.title.textContent].filter(Boolean).join(' · ');avatar.label.setAttribute('aria-label',avatar.label.title);
+   avatar.peer=peer;avatar.coat.color.set(peer.color);avatar.name.textContent=peer.nickname;if(peer.waving)avatar.label.dataset.waving="true";else delete avatar.label.dataset.waving;avatar.title.textContent=peer.reading&&peer.bookTitle?`📖 ${peer.bookTitle}`:'';avatar.title.hidden=!avatar.title.textContent;avatar.label.title=[peer.nickname,avatar.title.textContent].filter(Boolean).join(' · ');avatar.label.setAttribute('aria-label',avatar.label.title);
    const seat=ALL_SEATS.find(seat=>seat.id===peer.seatId),reclining=seat?.kind==='beanbag';avatar.body.position.set(0,reclining?BEANBAG_POSE.bodyY:0,reclining?BEANBAG_POSE.bodyZ:0);avatar.body.rotation.x=reclining?BEANBAG_POSE.bodyRotationX:0;avatar.book.visible=peer.reading;avatar.book.rotation.x=reclining?BEANBAG_POSE.bookRotationX:0;avatar.legs.forEach(leg=>{leg.position.z=reclining?BEANBAG_POSE.legZ:.015;leg.rotation.x=reclining?BEANBAG_POSE.legRotationX:seat?-1.1:0});avatar.arms.forEach(arm=>arm.rotation.x=peer.reading?-1.05:0);
    if(seat){avatar.root.position.set(seat.x,reclining?0:.24,seat.z);avatar.root.rotation.y=seat.rotation}
   }

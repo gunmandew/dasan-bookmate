@@ -7,6 +7,7 @@
 .world-sound-menu{position:absolute;top:calc(100% + 8px);right:0;min-width:126px;display:grid;gap:3px;padding:6px;background:#283a30;border:1px solid #d7c39860;border-radius:12px;box-shadow:0 8px 24px #16130e70}.world-sound-menu button{min-height:36px;padding:6px 10px;border-radius:7px;text-align:left;color:#f4ead0;white-space:nowrap}.world-sound-menu button:hover,.world-sound-menu button[aria-pressed="true"]{background:#f3edcb24}.world-sound-menu button[aria-pressed="true"]{font-weight:700}
 
 .world-peer-count{display:block;margin-top:3px;color:#e3dcc2;font-size:.75rem}
+.world-book-label[data-waving]::before{content:'👋';display:block;font-size:24px;line-height:1.3;text-align:center}
 .world-actions>.world-login{width:auto;padding:0 12px;border-radius:20px;background:#f7edcf;color:#283a30;font-size:13px;font-weight:600}
 .world-actions>.world-login:hover{background:#fff8e8}
 @media(max-width:480px){

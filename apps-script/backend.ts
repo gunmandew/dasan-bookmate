@@ -65,6 +65,43 @@ export function createBookmateBackend(host:BackendHost){
  function currentGuests(d:Database){return d.guestbook.map(g=>{const owner=d.members.find(m=>m.studentId===g.ownerId);return owner?{...g,author:author(owner)}:g})}
  function putGuest(d:Database,m:Member,v0:unknown){const v=object(v0),gid=id(v.id),old=d.guestbook.find(g=>g.id===gid),rev=integer(v.revision??0,0,Number.MAX_SAFE_INTEGER);if((old?.revision??0)!==rev)fail('CONFLICT');if(old&&m.role!=='operator'&&old.ownerId!==m.studentId)fail('FORBIDDEN');if(v.ownerId!==undefined&&v.ownerId!==m.studentId&&v.ownerId!==old?.ownerId)fail('FORBIDDEN');if(v.owner!==undefined&&v.owner!=='local')fail('FORBIDDEN');const g:VersionedGuest={id:gid,owner:old?.owner??'local',ownerId:old?.ownerId??m.studentId,author:old?.author??author(m),body:text(v.body,2000,1),createdAt:old?.createdAt??host.now(),revision:rev+1};if(old)d.guestbook[d.guestbook.indexOf(old)]=g;else d.guestbook.push(g)}
  function stateFor(d:Database,m:Member){const row=d.personal.find(p=>p.studentId===m.studentId);const state=clone(row?.state??emptyPersonal(m));state.profile={...state.profile,studentId:m.studentId,name:m.name,nickname:author(m)};state.posts=d.posts;state.guestbook=currentGuests(d);return{state,revision:row?.revision??0}}
+ function transferVisitor(d:Database,account:Account,visitor:Member){
+  const source=d.personal.find(row=>row.studentId===visitor.studentId);
+  if(source?.state.sessions.length){
+   let target=d.personal.find(row=>row.studentId===account.studentId);
+   if(!target){
+    target={studentId:account.studentId,state:emptyPersonal(account),revision:0};
+    d.personal.push(target);
+   }
+   const ids=new Set(target.state.sessions.map(session=>session.id));
+   if(target.state.active)ids.add(target.state.active.id);
+   for(const session of source.state.sessions){
+    if(ids.has(session.id))continue;
+    const {visitorNickname,...record}=session;
+    target.state.sessions.push({...record,studentId:account.studentId});
+    ids.add(session.id);
+   }
+   target.state.sessions.sort((a,b)=>b.startedAt-a.startedAt);
+   target.state.lastBookTitle??=target.state.sessions.find(s=>s.bookTitle)?.bookTitle;
+   target.revision++;
+   // Keep visit statistics without counting the same reading time twice.
+   source.state.sessions=[];
+   source.revision++;
+  }
+  for(const post of d.posts){
+   if(post.ownerId!==visitor.studentId)continue;
+   post.ownerId=account.studentId;
+   post.author=author(account);
+   post.revision++;
+   const club=d.settings.cohorts.find(c=>c.id===cohortId(post));
+   if(club&&!club.archived&&(post.type==='reading'||post.type==='mission'))enroll(d,account,club.id);
+  }
+  for(const guest of d.guestbook){
+   if(guest.ownerId!==visitor.studentId)continue;
+   guest.ownerId=account.studentId;
+   guest.revision++;
+  }
+ }
  function dispatch(d:Database,r:Request,uploaded:string[],deleted:string[]){const p=object(r.payload??{});
 
  if(r.action==='auth.enter'){
@@ -96,6 +133,7 @@ export function createBookmateBackend(host:BackendHost){
    }
   }
   d.failures=d.failures.filter(f=>f.key!==key);
+  if(p.visitorKey!==undefined)transferVisitor(d,account!,visitorIdentity(p));
   const auth=issue(d,account!,p.rememberMe===true);
   if(p.includeLibrary!==true)return auth;
   const library=publicResponse(d,{...stateFor(d,account!),settings:d.settings},account!);
@@ -218,7 +256,7 @@ export function createBookmateBackend(host:BackendHost){
  }
 
  const presenceTtl=10000,presenceCache='bookmate-presence-v1';
- type PresenceRow={accountId:string;nickname:string;expiresAt:number;leaseId?:string;peer:Record<string,unknown>};
+ type PresenceRow={accountId:string;nickname:string;expiresAt:number;leaseId?:string;waveId?:string;waveUntil?:number;peer:Record<string,unknown>};
  function livePresence(now:number):PresenceRow[]{
   try{
    const cached=JSON.parse(host.cacheGet(presenceCache)||'[]');
@@ -247,9 +285,12 @@ export function createBookmateBackend(host:BackendHost){
   const x=finite(p.x,-10,20),z=finite(p.z,-10,22),yaw=finite(p.yaw,-1000000,1000000);if(typeof p.reading!=='boolean')fail('VALIDATION');
   const color=validCoatColor(p.color)?p.color:DEFAULT_COAT,seatId=p.seatId===null||p.seatId===undefined?null:text(p.seatId,40);if(seatId&&!/^(?:[1-6]-[1-4]|beanbag-[1-4])$/.test(seatId))fail('VALIDATION');
   const peer={id:m.publicId!,nickname:author(m),x,z,yaw,color,seatId,reading:p.reading,bookTitle:p.reading&&p.bookTitle!==undefined?text(p.bookTitle,200):''};
+  const previous=rows.find(row=>row.accountId===m.studentId);
+  const waveId=p.waveId===undefined?previous?.waveId:presenceLease(p.waveId);
+  const waveUntil=waveId&&waveId!==previous?.waveId?now+4000:previous?.waveUntil;
   const live=rows.filter(row=>row.accountId!==m.studentId);
-  const peers=live.map(row=>({...row.peer,remainingMs:Math.min(presenceTtl,row.expiresAt-now),...(visitor?{nickname:row.nickname||'접속자',bookTitle:''}:{})}));
-  writePresence([...live,{accountId:m.studentId,nickname:m.nickname,expiresAt:now+presenceTtl,leaseId,peer}]);
+  const peers=live.map(row=>({...row.peer,remainingMs:Math.min(presenceTtl,row.expiresAt-now),...(row.waveUntil&&row.waveUntil>now?{waving:true}:{}),...(visitor?{nickname:row.nickname||'접속자',bookTitle:''}:{})}));
+  writePresence([...live,{accountId:m.studentId,nickname:m.nickname,expiresAt:now+presenceTtl,leaseId,peer,waveId,waveUntil}]);
   return peers;
  }
  function presenceEpoch(){let epoch=host.cacheGet('bookmate-presence-epoch');if(!epoch){epoch=random();host.cachePut('bookmate-presence-epoch',epoch,21600)}return epoch}
