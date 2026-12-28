@@ -7,3 +7,16 @@
 .world-sound-menu{position:absolute;top:calc(100% + 8px);right:0;min-width:126px;display:grid;gap:3px;padding:6px;background:#283a30;border:1px solid #d7c39860;border-radius:12px;box-shadow:0 8px 24px #16130e70}.world-sound-menu button{min-height:36px;padding:6px 10px;border-radius:7px;text-align:left;color:#f4ead0;white-space:nowrap}.world-sound-menu button:hover,.world-sound-menu button[aria-pressed="true"]{background:#f3edcb24}.world-sound-menu button[aria-pressed="true"]{font-weight:700}
 
 .world-peer-count{display:block;margin-top:3px;color:#e3dcc2;font-size:.75rem}
+.world-actions>.world-login{width:auto;padding:0 12px;border-radius:20px;background:#f7edcf;color:#283a30;font-size:13px;font-weight:600}
+.world-actions>.world-login:hover{background:#fff8e8}
+@media(max-width:480px){
+ .world-actions>.world-login{padding:0 8px;font-size:12px}
+ .world-identity{max-width:calc(100% - 220px);padding:10px 12px}
+ .world-identity h1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .world-actions .world-avatar .kori-avatar{max-width:100%;max-height:100%}
+}
+@media(max-width:360px){
+ .world-identity{left:8px;max-width:calc(100% - 202px);padding:9px 8px}
+ .world-identity h1{font-size:15px}
+ .world-actions{right:8px}
+}
