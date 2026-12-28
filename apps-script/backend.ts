@@ -16,13 +16,13 @@ export type Comment={id:string;postId:string;author:string;authorId:string;body:
 export type Account=Member&{salt:string;passwordHash:string;publicId?:string;initialCoat?:string;deletedAt?:number};
 export type Database={version:1;members:Account[];allowedStudents:string[];invites:{studentId:string;hash:string;expiresAt:number;purpose?:'reset'}[];tokens:{hash:string;studentId:string;expiresAt:number}[];failures:{key:string;count:number;windowAt:number;blockedUntil:number}[];personal:{studentId:string;state:State;revision:number;visitDays?:string[];writeDays?:string[]}[];posts:VersionedPost[];postLikes:{postId:string;voters:string[]}[];guestbook:VersionedGuest[];comments:Comment[];requests:{studentId:string;requestId:string;commentId:string;fingerprint:string}[];settings:OperatorState;garbagePhotos:string[]};
 export type CryptoProvider={password:(password:string,salt:string)=>string;hash:(text:string)=>string};
-export interface BackendHost {now():number;randomBytes(length:number):Uint8Array;crypto?:CryptoProvider;reservedAdminId?:string;assertOwner():void;withLock<T>(fn:()=>T):T;read():Database|null;write(db:Database):void;cacheGet(key:string):string|null;cachePut(key:string,value:string,ttlSeconds:number):void;decodeBase64(text:string):Uint8Array;encodeBase64(bytes:Uint8Array):string;createPhoto(bytes:Uint8Array,mime:string,cohortId:string):string;readPhoto(id:string):{bytes:Uint8Array;mime:string};deletePhoto(id:string):void}
+export interface BackendHost {now():number;randomBytes(length:number):Uint8Array;crypto?:CryptoProvider;reservedAdminId?:string;assertOwner():void;withLock<T>(fn:()=>T,waitMs?:number):T;read():Database|null;write(db:Database):void;cacheGet(key:string):string|null;cachePut(key:string,value:string,ttlSeconds:number):void;decodeBase64(text:string):Uint8Array;encodeBase64(bytes:Uint8Array):string;createPhoto(bytes:Uint8Array,mime:string,cohortId:string):string;readPhoto(id:string):{bytes:Uint8Array;mime:string};deletePhoto(id:string):void}
 export type Request={action:string;token?:string;payload?:Record<string,unknown>;requestId?:string};
 export type Response={ok:true;data:any}|{ok:false;error:{code:string;message:string}};
 // GAS V8 does not supply TextEncoder. Convert to UTF-8 before calling audited noble primitives.
 function utf8Bytes(value:string){const bytes:number[]=[];for(const character of value){let n=character.codePointAt(0)!;if(n>=0xd800&&n<=0xdfff)n=0xfffd;if(n<=0x7f)bytes.push(n);else if(n<=0x7ff)bytes.push(0xc0|(n>>6),0x80|(n&63));else if(n<=0xffff)bytes.push(0xe0|(n>>12),0x80|((n>>6)&63),0x80|(n&63));else bytes.push(0xf0|(n>>18),0x80|((n>>12)&63),0x80|((n>>6)&63),0x80|(n&63))}return new Uint8Array(bytes)}export const passwordCrypto:CryptoProvider={password:(p,s)=>bytesToHex(pbkdf2(sha256,utf8Bytes(p),utf8Bytes(s),{c:600000,dkLen:32})),hash:t=>bytesToHex(sha256(utf8Bytes(t)))};
 const clone=<T>(v:T):T=>JSON.parse(JSON.stringify(v));
-class RpcError extends Error{constructor(readonly code:string,message:string){super(message)}}
+export class RpcError extends Error{constructor(readonly code:string,message:string){super(message)}}
 function fail(code:string,message='요청을 처리할 수 없어요.'):never{throw new RpcError(code,message)}
 function text(v:unknown,max:number,min=0){if(typeof v!=='string'||v.length>max||v.trim().length<min)fail('VALIDATION','입력 내용을 확인해 주세요.');return v.trim()}
 function id(v:unknown){const s=text(v,120,1);if(!/^[\p{L}\p{N}_:.-]+$/u.test(s))fail('VALIDATION');return s}
@@ -49,7 +49,8 @@ export function createBookmateBackend(host:BackendHost){
  const random=(n=32)=>bytesToHex(host.randomBytes(n));
  const getDb=()=>{const d=host.read();if(!d)fail('NOT_CONFIGURED','운영자가 서버 초기 설정을 완료해야 해요.');const result=clone(d);result.invites??=[];result.postLikes??=[];result.allowedStudents??=[];for(const account of result.members)account.publicId??=crypto.hash('bookmate-public:'+account.salt+':'+account.studentId).slice(0,32);result.settings.revision??=0;for(const post of result.posts)if(post.type==='notice'&&post.ownerId===reserved&&post.publicNotice===undefined)post.publicNotice=true;if(['독서마라톤','독서 마라톤'].includes(result.settings.site.menus.marathon))result.settings.site.menus.marathon='명예의 전당';return result};
  function createAccount(d:Database,v:Record<string,any>,role:'student'|'operator'){const sid=student(v.studentId),salt=random(16);const m:Account={studentId:sid,name:text(v.name,60,1),nickname:v.nickname===undefined?'':text(v.nickname,30),role,salt,publicId:random(16),passwordHash:crypto.password(password(v.password,role==='operator'?12:8),salt)};if(role==='student')m.initialCoat=COAT_COLORS[host.randomBytes(1)[0]%COAT_COLORS.length].value;d.members.push(m);return m}
- function issue(d:Database,m:Member){const token=random(),expiresAt=host.now()+7*86400000;d.tokens=d.tokens.filter(t=>t.expiresAt>host.now());d.tokens.push({hash:crypto.hash(token),studentId:m.studentId,expiresAt});return{member:member(m),token,expiresAt}}
+ function issue(d:Database,m:Member,rememberMe=false){
+  const token=random(),expiresAt=host.now()+(rememberMe?28:7)*86400000;d.tokens=d.tokens.filter(t=>t.expiresAt>host.now());d.tokens.push({hash:crypto.hash(token),studentId:m.studentId,expiresAt});return{member:member(m),token,expiresAt}}
  function authenticate(d:Database,token:unknown){if(typeof token!=='string'||token.length<32||token.length>200)fail('AUTH_EXPIRED','다시 로그인해 주세요.');const hashed=crypto.hash(token),t=d.tokens.find(t=>same(t.hash,hashed)&&t.expiresAt>host.now()),m=t&&d.members.find(m=>m.studentId===t.studentId);if(!m||m.deletedAt!==undefined)fail('AUTH_EXPIRED','다시 로그인해 주세요.');return m}
  function operator(m:Member){if(m.role!=='operator')fail('FORBIDDEN','운영자만 사용할 수 있어요.')}
  function cohort(d:Database,cid:string,write=false){const c=d.settings.cohorts.find(c=>c.id===cid);if(!c)fail('VALIDATION','기수를 찾을 수 없어요.');if(write&&c.archived)fail('ARCHIVED','보관한 기수는 변경할 수 없어요.');return c}
@@ -95,7 +96,7 @@ export function createBookmateBackend(host:BackendHost){
    }
   }
   d.failures=d.failures.filter(f=>f.key!==key);
-  const auth=issue(d,account!);
+  const auth=issue(d,account!,p.rememberMe===true);
   if(p.includeLibrary!==true)return auth;
   const library=publicResponse(d,{...stateFor(d,account!),settings:d.settings},account!);
   return {...auth,library};
@@ -463,12 +464,88 @@ export function createBookmateBackend(host:BackendHost){
   function project(v:any):any{if(Array.isArray(v))return v.map(project);if(!v||typeof v!=='object')return v;return Object.fromEntries(Object.entries(v).map(([key,child])=>[key,key==='participantIds'?(Array.isArray(child)?child.filter(sid=>sid===actor!.studentId):[]):['ownerId','authorId','studentId'].includes(key)?opaque(child):project(child)]))}
   return project(value);
  }
- function bookmate(request:Request):Response{const uploaded:string[]=[],deleted:string[]=[];try{return host.withLock(()=>{const r=object(request) as Request;if(typeof r.action!=='string'||!ACTIONS.has(r.action))fail('UNKNOWN_ACTION');if(r.action==='presence.leave'){closePresence(presenceLease(object(r.payload).leaseId));return {ok:true,data:null}}if(r.action==='presence.sync')return{ok:true,data:clone(presenceRequest(r))};if(r.action==='visitor.presence.leave'){removePresence(visitorIdentity(object(r.payload)).studentId);return {ok:true,data:null}}if(r.action==='visitor.presence'){const p=object(r.payload);return {ok:true,data:syncPresence(visitorIdentity(p),{...p,reading:false,bookTitle:''},true)}}const d=getDb();if(r.action==='visitor.likes'||r.action==='visitor.like'){const p=object(r.payload),visitor=visitorIdentity(p);if(r.action==='visitor.likes')return {ok:true,data:postLikes(d,visitor,true)};const data=setPostLike(d,visitor,p,true);host.write(d);return {ok:true,data}}if(r.action==='visitor.photo')return {ok:true,data:readPublicPhoto(d,object(r.payload))};if(r.action==='visitor.marathon')return {ok:true,data:marathonSnapshot(d)};if(r.action==='visitor.library'){const p=object(r.payload??{});return {ok:true,data:publicLibrary(d,p.visitorKey===undefined?undefined:visitorIdentity(p))}};if(r.action==='visitor.track'){if(recordVisitor(d,object(r.payload)))host.write(d);return {ok:true,data:null}}if(r.action==='visitor.session.patch'){const p=object(r.payload);const data=patchReading(d,visitorIdentity(p),p,true);host.write(d);return {ok:true,data}}if(r.action==='visitor.reading')return {ok:true,data:visitorReading(d,object(r.payload))};if(r.action==='visitor.reading.save')return {ok:true,data:visitorReading(d,object(r.payload),true)};if(r.action==='visitor.post.update'||r.action==='visitor.post.delete')return {ok:true,data:changeVisitorPost(d,object(r.payload),r.action==='visitor.post.delete')};if(r.action==='visitor.guestbook.update'||r.action==='visitor.guestbook.delete')return {ok:true,data:changeVisitorGuest(d,object(r.payload),r.action==='visitor.guestbook.delete')};if(r.action==='visitor.post')return {ok:true,data:saveVisitorPost(d,object(r.payload))};if(r.action==='visitor.guestbook')return {ok:true,data:visit(d,object(r.payload))};const actor=r.action==='auth.enter'?undefined:authenticate(d,r.token),data=publicResponse(d,dispatch(d,r,uploaded,deleted),actor);if(['auth.leave','auth.password','member.update'].includes(r.action))rotatePresenceEpoch();if(READ_ACTIONS.has(r.action))return{ok:true,data:clone(data)};d.garbagePhotos=d.garbagePhotos.filter(photo=>{try{host.deletePhoto(photo);return false}catch{return true}});d.garbagePhotos=[...new Set([...d.garbagePhotos,...deleted])];host.write(d);for(const photo of d.garbagePhotos){try{host.deletePhoto(photo)}catch{/* Retry cleanup on the next successful RPC. */}}return{ok:true,data:clone(data)}})}catch(e){for(const photo of uploaded){try{host.deletePhoto(photo)}catch{/* File remains private; a later owner cleanup can remove it. */}}return{ok:false,error:{code:e instanceof RpcError?e.code:'INTERNAL',message:e instanceof RpcError?e.message:'서버 저장 중 오류가 발생했어요. 다시 시도해 주세요.'}}}}
+ function limitRequests(limits:Array<[string,number]>){
+  const window=Math.floor(host.now()/60000);
+  const counters=limits.map(([key,limit])=>{
+   const cacheKey='bookmate-rate:'+key+':'+window;
+   const count=Number(host.cacheGet(cacheKey)||0);
+   if(count>=limit)fail('THROTTLED','요청이 너무 많아요. 잠시 뒤 다시 시도해 주세요.');
+   return {cacheKey,count};
+  });
+  for(const {cacheKey,count} of counters)host.cachePut(cacheKey,String(count+1),120);
+ }
+ function bookmate(request:Request):Response{
+  const uploaded:string[]=[],deleted:string[]=[];
+  try{
+   const r=object(request) as Request;
+   if(typeof r.action!=='string'||!ACTIONS.has(r.action))fail('UNKNOWN_ACTION');
+   const presence= r.action.startsWith('presence.')||r.action.startsWith('visitor.presence');
+   return host.withLock(()=>{
+    if(r.action==='presence.leave'){closePresence(presenceLease(object(r.payload).leaseId));return {ok:true,data:null}}
+    if(r.action==='presence.sync')return {ok:true,data:clone(presenceRequest(r))};
+    if(r.action==='visitor.presence.leave'){removePresence(visitorIdentity(object(r.payload)).studentId);return {ok:true,data:null}}
+    if(r.action==='visitor.presence'){const p=object(r.payload);return {ok:true,data:syncPresence(visitorIdentity(p),{...p,reading:false,bookTitle:''},true)}}
+
+    if(r.action==='auth.enter'){
+     const sid=student(object(r.payload).studentId);
+     limitRequests([[sid===reserved?'operator-login':'login',sid===reserved?15:90]]);
+    }
+    if(VISITOR_WRITE_ACTIONS.has(r.action)){
+     const visitor=visitorIdentity(object(r.payload));
+     limitRequests([['visitor-write',240],[visitor.studentId,30]]);
+    }
+    if(VISITOR_READ_ACTIONS.has(r.action)){
+     const p=object(r.payload??{});
+     const limits:Array<[string,number]>=[r.action==='visitor.photo'?['visitor-photo',600]:['visitor-read',360]];
+     if(p.visitorKey!==undefined)limits.push(['read:'+visitorIdentity(p).studentId,60]);
+     limitRequests(limits);
+    }
+    const trackKey=r.action==='visitor.track'?'bookmate-visit:'+visitorIdentity(object(r.payload)).studentId+':'+seoulDay(host.now()):undefined;
+    if(trackKey&&host.cacheGet(trackKey))return {ok:true,data:null};
+    if(trackKey)limitRequests([['visitor-track',180]]);
+    const d=getDb();
+    if(r.action==='visitor.likes'||r.action==='visitor.like'){
+     const p=object(r.payload),visitor=visitorIdentity(p);
+     if(r.action==='visitor.likes')return {ok:true,data:postLikes(d,visitor,true)};
+     const data=setPostLike(d,visitor,p,true);host.write(d);return {ok:true,data};
+    }
+    if(r.action==='visitor.photo')return {ok:true,data:readPublicPhoto(d,object(r.payload))};
+    if(r.action==='visitor.marathon')return {ok:true,data:marathonSnapshot(d)};
+    if(r.action==='visitor.library'){const p=object(r.payload??{});return {ok:true,data:publicLibrary(d,p.visitorKey===undefined?undefined:visitorIdentity(p))}}
+    if(r.action==='visitor.track'){
+     if(recordVisitor(d,object(r.payload)))host.write(d);
+     host.cachePut(trackKey!,'1',21600);
+     return {ok:true,data:null};
+    }
+    if(r.action==='visitor.session.patch'){const p=object(r.payload);const data=patchReading(d,visitorIdentity(p),p,true);host.write(d);return {ok:true,data}}
+    if(r.action==='visitor.reading')return {ok:true,data:visitorReading(d,object(r.payload))};
+    if(r.action==='visitor.reading.save')return {ok:true,data:visitorReading(d,object(r.payload),true)};
+    if(r.action==='visitor.post.update'||r.action==='visitor.post.delete')return {ok:true,data:changeVisitorPost(d,object(r.payload),r.action==='visitor.post.delete')};
+    if(r.action==='visitor.guestbook.update'||r.action==='visitor.guestbook.delete')return {ok:true,data:changeVisitorGuest(d,object(r.payload),r.action==='visitor.guestbook.delete')};
+    if(r.action==='visitor.post')return {ok:true,data:saveVisitorPost(d,object(r.payload))};
+    if(r.action==='visitor.guestbook')return {ok:true,data:visit(d,object(r.payload))};
+    const actor=r.action==='auth.enter'?undefined:authenticate(d,r.token);
+    const data=publicResponse(d,dispatch(d,r,uploaded,deleted),actor);
+    if(['auth.leave','auth.password','member.update'].includes(r.action))rotatePresenceEpoch();
+    if(READ_ACTIONS.has(r.action))return {ok:true,data:clone(data)};
+    d.garbagePhotos=d.garbagePhotos.filter(photo=>{try{host.deletePhoto(photo);return false}catch{return true}});
+    d.garbagePhotos=[...new Set([...d.garbagePhotos,...deleted])];
+    host.write(d);
+    for(const photo of d.garbagePhotos){try{host.deletePhoto(photo)}catch{/* Retry cleanup on the next successful RPC. */}}
+    return {ok:true,data:clone(data)};
+   },presence?350:5000);
+  }catch(e){
+   for(const photo of uploaded){try{host.deletePhoto(photo)}catch{/* A later owner cleanup can remove the private file. */}}
+   return {ok:false,error:{code:e instanceof RpcError?e.code:'INTERNAL',message:e instanceof RpcError?e.message:'서버 저장 중 오류가 발생했어요. 다시 시도해 주세요.'}};
+  }
+ }
  function setup_(config:{studentId?:string;name:string;nickname?:string;password:string}){host.assertOwner();return host.withLock(()=>{if(host.read())fail('ALREADY_CONFIGURED');if(config.studentId!==undefined&&config.studentId!==reserved)fail('VALIDATION');const d=emptyDb();createAccount(d,{...config,studentId:reserved},'operator');host.write(d);return{configured:true}})}
  function resetPassword_(sid:string,newPassword:string){host.assertOwner();return host.withLock(()=>{const d=getDb(),m=d.members.find(m=>m.studentId===student(sid));if(!m)fail('NOT_FOUND');m.salt=random(16);m.passwordHash=crypto.password(password(newPassword,m.role==='operator'?12:8),m.salt);d.tokens=d.tokens.filter(t=>t.studentId!==m.studentId);rotatePresenceEpoch();host.write(d);return{reset:true}})}
  return{bookmate,setup_,resetPassword_};
 }
 const READ_ACTIONS=new Set(['post.likes','operator.visitors','operator.members','presence.sync','auth.current','member.list','library.load','library.shared','marathon.list','operator.load','comments.list','photo.get','report.collect']);
+const VISITOR_WRITE_ACTIONS=new Set(['visitor.like','visitor.session.patch','visitor.reading.save','visitor.post','visitor.post.update','visitor.post.delete','visitor.guestbook','visitor.guestbook.update','visitor.guestbook.delete']);
+const VISITOR_READ_ACTIONS=new Set(['visitor.library','visitor.likes','visitor.reading','visitor.marathon','visitor.photo']);
 const ACTIONS=new Set(['visitor.post.update','visitor.post.delete','visitor.guestbook.update','visitor.guestbook.delete','presence.leave','visitor.presence.leave','library.session.patch','visitor.session.patch','visitor.photo','post.likes','post.like','visitor.likes','visitor.like','operator.visitors','visitor.track','visitor.reading','visitor.reading.save','visitor.post','visitor.marathon','visitor.library','visitor.guestbook','visitor.presence','operator.deleteMember','operator.setMemberDeleted','operator.members','operator.allowStudents','operator.removeAllowed','operator.issueReset','presence.sync','invite.issue','auth.enter','auth.current','auth.leave','auth.password','member.update','member.list','library.load','library.shared','marathon.list','library.save','operator.load','operator.save','cohort.join','comments.list','comments.add','comments.remove','comments.removeForPost','photo.get','report.collect']);
 export function photoMime(bytes:Uint8Array):string|undefined{if(bytes.length>=8&&[137,80,78,71,13,10,26,10].every((v,i)=>bytes[i]===v))return'image/png';if(bytes.length>=3&&bytes[0]===255&&bytes[1]===216&&bytes[2]===255)return'image/jpeg';if(bytes.length>=12&&String.fromCharCode(...bytes.slice(0,4))==='RIFF'&&String.fromCharCode(...bytes.slice(8,12))==='WEBP')return'image/webp';return undefined}
 export function createMemoryHost(options:{crypto?:CryptoProvider;now?:()=>number;reservedAdminId?:string;owner?:boolean;randomBytes?:(n:number)=>Uint8Array}={}){let db:Database|null=null,counter=0;const files=new Map<string,{bytes:Uint8Array;mime:string;cohortId:string}>();const cache=new Map<string,{value:string;expiresAt:number}>();let locked=false;const host:BackendHost&{files:typeof files;inspect:()=>Database|null}={crypto:options.crypto,reservedAdminId:options.reservedAdminId,now:options.now??(()=>Date.now()),randomBytes:options.randomBytes??(n=>globalThis.crypto.getRandomValues(new Uint8Array(n))),assertOwner:()=>{if(options.owner===false)fail('FORBIDDEN')},withLock:fn=>{if(locked)fail('LOCKED');locked=true;try{return fn()}finally{locked=false}},read:()=>db?clone(db):null,write:v=>{db=clone(v)},cacheGet:key=>{const entry=cache.get(key);return entry&&entry.expiresAt>host.now()?entry.value:null},cachePut:(key,value,ttlSeconds)=>{cache.set(key,{value,expiresAt:host.now()+ttlSeconds*1000})},decodeBase64:s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0)),encodeBase64:b=>{let raw='';for(let i=0;i<b.length;i+=8192)raw+=String.fromCharCode(...b.slice(i,i+8192));return btoa(raw)},createPhoto:(bytes,mime,cohortId)=>{const key=`photo-${++counter}`;files.set(key,{bytes:bytes.slice(),mime,cohortId});return key},readPhoto:key=>{const f=files.get(key);if(!f)fail('NOT_FOUND');return{bytes:f.bytes.slice(),mime:f.mime}},deletePhoto:key=>{files.delete(key)},files,inspect:()=>db?clone(db):null};return host}

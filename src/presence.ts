@@ -11,6 +11,7 @@ export type PresencePose = {
 };
 export type Peer = PresencePose & {id: string; nickname: string};
 const REFRESH_MS = 750;
+const EMPTY_ROOM_MS = 2200;
 const BACKGROUND_MS = 3500;
 const MAX_PEER_AGE_MS = 10000;
 
@@ -60,7 +61,7 @@ export function syncRoomPresence(readPose: () => PresencePose, show: (peers: Pee
       const peers = await remoteRpc<(Peer & {remainingMs?: number})[]>(visitorKey?'visitor.presence':'presence.sync', {...readPose(),visitorKey,leaseId:activeLease,nickname:visitorKey?visitorNickname?.():undefined}, !!visitorKey);
       if (leaseId !== activeLease) return;
       showUntilExpiry(peers, requestedAt);
-      delay = REFRESH_MS;
+      delay = peers.length ? REFRESH_MS : EMPTY_ROOM_MS;
     } catch {
       if (leaseId === activeLease) delay = Math.min(delay * 2, 30000);
     } finally {

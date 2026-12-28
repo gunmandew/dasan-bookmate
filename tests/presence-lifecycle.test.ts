@@ -55,3 +55,18 @@ it('removes an expired peer even while the next room response is stalled',async(
  expect(show).toHaveBeenLastCalledWith([]);
  stop();
 });
+
+it('reduces presence requests when the room is empty and returns to the faster interval when a peer arrives',async()=>{
+ vi.useFakeTimers({toFake:['setTimeout','clearTimeout','performance']});
+ browser();
+ const peer:Peer={...pose,id:'reader',nickname:'독자'};
+ rpc.mockResolvedValueOnce([]).mockResolvedValue([{...peer,remainingMs:10000}]);
+ const stop=syncRoomPresence(()=>pose,vi.fn());
+ await vi.advanceTimersByTimeAsync(1500);
+ expect(rpc).toHaveBeenCalledTimes(1);
+ await vi.advanceTimersByTimeAsync(700);
+ expect(rpc).toHaveBeenCalledTimes(2);
+ await vi.advanceTimersByTimeAsync(750);
+ expect(rpc).toHaveBeenCalledTimes(3);
+ stop();
+});

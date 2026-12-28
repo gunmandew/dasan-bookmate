@@ -1,5 +1,34 @@
 import {it,expect} from 'vitest';
 import {createBookmateBackend,createMemoryHost,passwordCrypto} from '../apps-script/backend';
+it('bounds repeated visitor requests before reading the database and caches daily visit counts',()=>{
+ const {rpc,host,now}=fixture();
+ const visitorKey='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa';
+ let reads=0;
+ const read=host.read;host.read=()=>{reads++;return read()};
+ expect(rpc('visitor.track',{visitorKey}).ok).toBe(true);
+ expect(rpc('visitor.track',{visitorKey}).ok).toBe(true);
+ expect(reads).toBe(1);
+ for(let i=0;i<60;i++)expect(rpc('visitor.library',{visitorKey}).ok).toBe(true);
+ expect(rpc('visitor.library',{visitorKey}).error.code).toBe('THROTTLED');
+ expect(reads).toBe(61);
+ expect(rpc('visitor.library',{visitorKey:'bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb'}).ok).toBe(true);
+ for(let i=0;i<30;i++)expect(rpc('visitor.like',{visitorKey,postId:'missing',liked:true}).error.code).toBe('NOT_FOUND');
+ const before=reads;
+ expect(rpc('visitor.like',{visitorKey,postId:'missing',liked:true}).error.code).toBe('THROTTLED');
+ expect(reads).toBe(before);
+ now(1_061_000);
+ expect(rpc('visitor.library',{visitorKey}).ok).toBe(true);
+});
+it('keeps presence lock waits short and write requests bounded',()=>{
+ const {rpc,host}=fixture();
+ const original=host.withLock,waits:number[]=[];
+ host.withLock=(fn,wait)=>{waits.push(wait??0);return original(fn)};
+ const visitorKey='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa';
+ const pose={x:1,z:2,yaw:0,color:'#344d81',seatId:null,reading:false,bookTitle:''};
+ expect(rpc('visitor.presence',{...pose,visitorKey}).ok).toBe(true);
+ expect(rpc('visitor.library',{visitorKey}).ok).toBe(true);
+ expect(waits).toEqual([350,5000]);
+});
 it('lets a visitor edit and remove only posts and greetings owned by their browser',()=>{
  const {rpc,now}=fixture();
  const owner={visitorKey:'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',nickname:'책친구'};

@@ -3,6 +3,19 @@ import {createBookmateBackend,createMemoryHost,passwordCrypto} from '../apps-scr
 const crypto={password:(p:string,s:string)=>passwordCrypto.hash(p+s),hash:passwordCrypto.hash};
 function setup(){let now=100000;const host=createMemoryHost({crypto,now:()=>now});const api=createBookmateBackend(host);api.setup_({name:'Owner',password:'owner-password'});const rpc=(action:string,payload:any={},token?:string)=>api.bookmate({action,payload,token}) as any;const op=rpc('auth.enter',{studentId:'20250105',name:'Owner',password:'owner-password'}).data;const enter=(studentId:string,name:string,password='student-password')=>rpc('auth.enter',{studentId,name,password,nickname:name,inviteCode:rpc('invite.issue',{studentId},op.token).data.code}).data;const a=enter('123','Alice'),b=enter('456','Bob');const personal={version:1,profile:{nickname:'fake',studentId:'123',color:'#344d81'},sessions:[],active:null};const put=(post:any,expectedRevision=0)=>rpc('library.save',{expectedRevision,personal,posts:{put:[{id:'post',owner:'local',ownerId:'123',author:'Forged',type:'reading',week:1,title:'Title',body:'Body',createdAt:1,...post}]}},a.token);return{host,api,rpc,a,b,op,personal,put,setNow:(n:number)=>{now=n}}}
 describe('adversarial transactions',()=>{
+ it('expires remembered logins after 28 days and revokes them on logout',()=>{
+  const {rpc,setNow}=setup();
+  const payload={studentId:'123',name:'Alice',password:'student-password',rememberMe:true};
+  const auth=rpc('auth.enter',payload).data;
+  expect(auth.expiresAt).toBe(100000+28*86400000);
+  setNow(auth.expiresAt-1);
+  expect(rpc('auth.current',{},auth.token).ok).toBe(true);
+  setNow(auth.expiresAt);
+  expect(rpc('auth.current',{},auth.token).error.code).toBe('AUTH_EXPIRED');
+  const next=rpc('auth.enter',payload).data;
+  expect(rpc('auth.leave',{},next.token).ok).toBe(true);
+  expect(rpc('auth.current',{},next.token).error.code).toBe('AUTH_EXPIRED');
+ });
  it('throttles failures, expires sessions, and revokes tokens on password change',()=>{const {rpc,a,setNow}=setup();for(let i=0;i<5;i++)expect(rpc('auth.enter',{studentId:'123',name:'Alice',password:'wrong-password'}).ok).toBe(false);expect(rpc('auth.enter',{studentId:'123',name:'Alice',password:'student-password'}).error.code).toBe('THROTTLED');setNow(100000+900001);const n=rpc('auth.password',{oldPassword:'student-password',newPassword:'new-password'},a.token);expect(n.ok).toBe(true);expect(rpc('auth.current',{},a.token).error.code).toBe('AUTH_EXPIRED');setNow(100000+8*86400000);expect(rpc('auth.current',{},n.data.token).error.code).toBe('AUTH_EXPIRED');});
  it('sets snapshot authors and only auto-enrolls reading/mission',()=>{const {rpc,a,op,put}=setup();expect(put({type:'memo',pageNumber:3,bookTitle:'Book'}).ok).toBe(true);expect(rpc('operator.load',{},a.token).data.cohorts[0].participantIds).toEqual([]);expect(put({id:'reading'},1).ok).toBe(true);expect(rpc('operator.load',{},a.token).data.cohorts[0].participantIds).toEqual(['123']);expect(rpc('library.shared',{},a.token).data.posts[1].author).toBe('Alice');rpc('member.update',{nickname:'New'},a.token);expect(rpc('library.shared',{},op.token).data.posts[1].author).toBe('Alice');});
  it('blocks archive and foreign deletion and rolls back personal state with failed shared writes',()=>{const {rpc,a,b,op,put,personal}=setup();expect(put({}).ok).toBe(true);expect(rpc('library.save',{expectedRevision:0,personal:{...personal,profile:{studentId:'456'},lastBookTitle:'hacked'},posts:{remove:[{id:'post',revision:1}]}},b.token).error.code).toBe('FORBIDDEN');expect(rpc('library.load',{},b.token).data.revision).toBe(0);const settings=rpc('operator.load',{},op.token).data;settings.cohorts[0].archived=true;expect(rpc('operator.save',{settings},op.token).ok).toBe(true);expect(put({revision:1},1).error.code).toBe('ARCHIVED');expect(rpc('comments.add',{postId:'post',body:'x',requestId:'1'},a.token).error.code).toBe('ARCHIVED');});

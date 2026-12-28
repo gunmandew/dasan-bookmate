@@ -121,6 +121,7 @@ function LibraryApp({user,initial,initialSettings,onLogout,onMemberChange,visito
  const [guestBusy,setGuestBusy]=useState(false);
  const [guestEdit,setGuestEdit]=useState<Guest|null>(null);
  const visitorLibraryVersion=useRef(0);
+ const visitorLibraryLoaded=useRef(false);
  const guestRequest=useRef<{body:string;id:string}|null>(null);
  const requestLogin=(save:(entry:Entry)=>Promise<Entry>)=>new Promise<void>((resolve,reject)=>{
   setPendingLogin({save:async entry=>{const updated=await save(entry);resolve();return updated},
@@ -171,10 +172,13 @@ function LibraryApp({user,initial,initialSettings,onLogout,onMemberChange,visito
  },[modal,tabOwner,notify,visitorKey]);
  useEffect(()=>{
   if(!visitorKey||!remoteEnabled())return;
+  if(modal&&!['board','memos','guest'].includes(modal))return;
+  if(!modal&&visitorLibraryLoaded.current)return;
   let stale=false;
   const version=visitorLibraryVersion.current;
   void remoteRpc<VisitorLibrary>('visitor.library',{visitorKey:recordKey},true).then(({posts,guestbook,settings})=>{
    if(stale||version!==visitorLibraryVersion.current)return;
+   visitorLibraryLoaded.current=true;
    setOperations(settings);
    setState(s=>({...s,posts:[...posts,...loadVisitorReading().memos],guestbook}));
   }).catch(()=>{if(!stale)notify('공개 글을 불러오지 못했어요.')});

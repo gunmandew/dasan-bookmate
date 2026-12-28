@@ -12,15 +12,58 @@ export const remoteMember=()=>member;
 export const remoteSettings=()=>settings;
 export const remoteSavedPosts=()=>baseline?.posts;
 const clone=<T,>(value:T):T=>JSON.parse(JSON.stringify(value));
-function storedToken(){try{return sessionStorage.getItem(TOKEN_KEY)||''}catch{return''}}
-function setToken(value:string){token=value;try{if(value)sessionStorage.setItem(TOKEN_KEY,value);else sessionStorage.removeItem(TOKEN_KEY)}catch{/* Private browsing can keep only the in-memory session. */}}
+function storedToken(){
+ try{const current=sessionStorage.getItem(TOKEN_KEY);if(current)return current}catch{}
+ try{return localStorage.getItem(TOKEN_KEY)||''}catch{return ''}
+}
+function setToken(value:string,rememberMe=false){
+ const previous=token;
+ token=value;
+ try{
+  if(value&&!rememberMe)sessionStorage.setItem(TOKEN_KEY,value);
+  else sessionStorage.removeItem(TOKEN_KEY);
+ }catch{/* Keep the session in memory when browser storage is unavailable. */}
+ try{
+  if(value&&rememberMe)localStorage.setItem(TOKEN_KEY,value);
+  else if(value||localStorage.getItem(TOKEN_KEY)===previous)localStorage.removeItem(TOKEN_KEY);
+ }catch{/* A blocked browser store cannot retain a login after closing. */}
+}
 function clearSession(){setToken('');member=null;settings=undefined;baseline=undefined;revision=0;requiresReload=false;writtenVersions.clear()}
 export class RemoteError extends Error{constructor(public code:string,message:string){super(message);this.name='RemoteError'}}
-export function remoteRpc<T>(action:string,payload:unknown={},anonymous=false):Promise<T>{return new Promise((resolve,reject)=>{const runner=typeof window!=='undefined'?window.google?.script?.run:undefined;if(!runner){reject(new RemoteError('NO_BRIDGE','Apps Script 연결을 찾지 못했어요. 배포된 웹앱 주소로 접속해 주세요.'));return}let settled=false;const timer=setTimeout(()=>{if(!settled){settled=true;reject(new RemoteError('TIMEOUT','서버 응답이 늦어지고 있어요. 잠시 뒤 다시 시도해 주세요.'))}},60000);const finish=(reply:Reply<unknown>)=>{if(settled)return;settled=true;clearTimeout(timer);if(reply.ok)resolve(reply.data as T);else{if(reply.error.code==='AUTH_EXPIRED'||reply.error.code==='UNAUTHORIZED'){clearSession();window.dispatchEvent(new Event('bookmate-session-expired'))}reject(new RemoteError(reply.error.code,reply.error.message))}};try{runner.withSuccessHandler(finish).withFailureHandler(()=>finish({ok:false,error:{code:'NETWORK',message:'서버와 연결하지 못했어요. 입력한 내용은 유지됩니다.'}})).bookmate({action,payload,token:anonymous?undefined:token||storedToken(),requestId:crypto.randomUUID()})}catch{finish({ok:false,error:{code:'NETWORK',message:'서버와 연결하지 못했어요. 다시 시도해 주세요.'}})}})}
+function sendRpc<T>(action:string,payload:unknown,requestToken:string|undefined,requestId:string):Promise<T>{
+ return new Promise((resolve,reject)=>{
+  const runner=typeof window!=='undefined'?window.google?.script?.run:undefined;
+  if(!runner){reject(new RemoteError('NO_BRIDGE','Apps Script 연결을 찾지 못했어요. 배포된 웹앱 주소로 접속해 주세요.'));return}
+  let settled=false;
+  const timer=setTimeout(()=>{if(!settled){settled=true;reject(new RemoteError('TIMEOUT','서버 응답이 늦어지고 있어요. 잠시 뒤 다시 시도해 주세요.'))}},60000);
+  const finish=(reply:Reply<unknown>)=>{
+   if(settled)return;
+   settled=true;clearTimeout(timer);
+   if(reply.ok){resolve(reply.data as T);return}
+   if(requestToken&&requestToken===(token||storedToken())&&['AUTH_EXPIRED','UNAUTHORIZED'].includes(reply.error.code)){
+    clearSession();window.dispatchEvent(new Event('bookmate-session-expired'));
+   }
+   reject(new RemoteError(reply.error.code,reply.error.message));
+  };
+  try{runner.withSuccessHandler(finish).withFailureHandler(()=>finish({ok:false,error:{code:'NETWORK',message:'서버와 연결하지 못했어요. 입력한 내용은 유지됩니다.'}})).bookmate({action,payload,token:requestToken,requestId})}
+  catch{finish({ok:false,error:{code:'NETWORK',message:'서버와 연결하지 못했어요. 다시 시도해 주세요.'}})}
+ });
+}
+export async function remoteRpc<T>(action:string,payload:unknown={},anonymous=false):Promise<T>{
+ const requestToken=anonymous?undefined:token||storedToken(),requestId=crypto.randomUUID();
+ const retryLimit=action.startsWith('presence.')||action.startsWith('visitor.presence')?0:2;
+ for(let attempt=0;;attempt++){
+  try{return await sendRpc<T>(action,payload,requestToken,requestId)}
+  catch(error){
+   if(!(error instanceof RemoteError)||error.code!=='BUSY'||attempt>=retryLimit)throw error;
+   await new Promise(resolve=>setTimeout(resolve,350*2**attempt+Math.random()*300));
+  }
+ }
+}
 type AuthReply={member:RemoteMember;token:string;expiresAt:number};
 type LibrarySnapshot={state:State;revision:number;settings:OperatorState};
 type EntrySnapshot={user:RemoteMember;initial:State;settings:OperatorState};
-function acceptAuth(reply:AuthReply){clearSession();setToken(reply.token);member=reply.member;return reply.member}
+function acceptAuth(reply:AuthReply,rememberMe=false){clearSession();setToken(reply.token,rememberMe);member=reply.member;return reply.member}
 function installEntry(user:RemoteMember,library:LibrarySnapshot):EntrySnapshot{
  member=user;
  settings=library.settings;
@@ -32,7 +75,7 @@ function installEntry(user:RemoteMember,library:LibrarySnapshot):EntrySnapshot{
 }
 export async function enterRemoteLibrary(input:AuthInput):Promise<EntrySnapshot>{
  const reply=await remoteRpc<AuthReply&{library?:LibrarySnapshot}>('auth.enter',{...input,includeLibrary:true},true);
- const user=acceptAuth(reply);
+ const user=acceptAuth(reply,input.rememberMe);
  if(!reply.library)return {user,initial:await remoteLibrary.load(user),settings:await remoteOperator.load()};
  return installEntry(user,reply.library);
 }
@@ -51,7 +94,7 @@ export function restoreRemoteLibrary():Promise<EntrySnapshot|null>{
   }).finally(()=>{restoring=undefined});
  return restoring;
 }
-export const remoteAuth={async enter(input:AuthInput){if(!input.password)throw new Error('비밀번호를 입력해 주세요.');return acceptAuth(await remoteRpc<AuthReply>('auth.enter',input,true))},async current(){token=token||storedToken();if(!token)return null;try{member=await remoteRpc<RemoteMember>('auth.current');return member}catch(error){if(error instanceof RemoteError&&['AUTH_EXPIRED','UNAUTHORIZED'].includes(error.code))return null;throw error}},async leave(){return serialized(async()=>{if(requiresReload)throw new RemoteError('UNSAVED','저장되지 않은 변경 사항을 확인한 뒤 로그아웃해 주세요.');if(token||storedToken())await remoteRpc('auth.leave');clearSession()})},async update(nickname:string){return serialized(async()=>{member=await remoteRpc<RemoteMember>('member.update',{nickname});return member})},async password(oldPassword:string,newPassword:string){return serialized(async()=>{if(requiresReload)throw new RemoteError('UNSAVED','저장되지 않은 변경 사항을 먼저 확인해 주세요.');const reply=await remoteRpc<AuthReply>('auth.password',{oldPassword,newPassword});const previous=baseline;const previousRevision=revision;acceptAuth(reply);baseline=previous;revision=previousRevision;return reply.member})}};
+export const remoteAuth={async enter(input:AuthInput){if(!input.password)throw new Error('비밀번호를 입력해 주세요.');return acceptAuth(await remoteRpc<AuthReply>('auth.enter',input,true),input.rememberMe)},async current(){token=token||storedToken();if(!token)return null;try{member=await remoteRpc<RemoteMember>('auth.current');return member}catch(error){if(error instanceof RemoteError&&['AUTH_EXPIRED','UNAUTHORIZED'].includes(error.code))return null;throw error}},async leave(){return serialized(async()=>{if(requiresReload)throw new RemoteError('UNSAVED','저장되지 않은 변경 사항을 확인한 뒤 로그아웃해 주세요.');if(token||storedToken())await remoteRpc('auth.leave');clearSession()})},async update(nickname:string){return serialized(async()=>{member=await remoteRpc<RemoteMember>('member.update',{nickname});return member})},async password(oldPassword:string,newPassword:string){return serialized(async()=>{if(requiresReload)throw new RemoteError('UNSAVED','저장되지 않은 변경 사항을 먼저 확인해 주세요.');const reply=await remoteRpc<AuthReply>('auth.password',{oldPassword,newPassword});const previous=baseline;const previousRevision=revision;acceptAuth(reply);baseline=previous;revision=previousRevision;return reply.member})}};
 function serialized<T>(operation:()=>Promise<T>):Promise<T>{const result=queue.then(operation,operation);queue=result.catch(()=>{});return result}
 export function patchRemoteReading(sessionId:string,change:ReadingRecordChange,visitorKey?:string){
  return serialized(async()=>{

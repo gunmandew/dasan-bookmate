@@ -882,8 +882,8 @@ var BookmateGas = (() => {
       d.members.push(m);
       return m;
     }
-    function issue(d, m) {
-      const token = random(), expiresAt = host.now() + 7 * 864e5;
+    function issue(d, m, rememberMe = false) {
+      const token = random(), expiresAt = host.now() + (rememberMe ? 28 : 7) * 864e5;
       d.tokens = d.tokens.filter((t) => t.expiresAt > host.now());
       d.tokens.push({ hash: crypto2.hash(token), studentId: m.studentId, expiresAt });
       return { member: member(m), token, expiresAt };
@@ -1044,7 +1044,7 @@ var BookmateGas = (() => {
           }
         }
         d.failures = d.failures.filter((f2) => f2.key !== key);
-        const auth = issue(d, account);
+        const auth = issue(d, account, p.rememberMe === true);
         if (p.includeLibrary !== true) return auth;
         const library = publicResponse(d, { ...stateFor(d, account), settings: d.settings }, account);
         return { ...auth, library };
@@ -1621,12 +1621,23 @@ var BookmateGas = (() => {
       }
       return project(value);
     }
+    function limitRequests(limits) {
+      const window = Math.floor(host.now() / 6e4);
+      const counters = limits.map(([key, limit]) => {
+        const cacheKey = "bookmate-rate:" + key + ":" + window;
+        const count = Number(host.cacheGet(cacheKey) || 0);
+        if (count >= limit) fail("THROTTLED", "\uC694\uCCAD\uC774 \uB108\uBB34 \uB9CE\uC544\uC694. \uC7A0\uC2DC \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD574 \uC8FC\uC138\uC694.");
+        return { cacheKey, count };
+      });
+      for (const { cacheKey, count } of counters) host.cachePut(cacheKey, String(count + 1), 120);
+    }
     function bookmate2(request) {
       const uploaded = [], deleted = [];
       try {
+        const r = object(request);
+        if (typeof r.action !== "string" || !ACTIONS.has(r.action)) fail("UNKNOWN_ACTION");
+        const presence = r.action.startsWith("presence.") || r.action.startsWith("visitor.presence");
         return host.withLock(() => {
-          const r = object(request);
-          if (typeof r.action !== "string" || !ACTIONS.has(r.action)) fail("UNKNOWN_ACTION");
           if (r.action === "presence.leave") {
             closePresence(presenceLease(object(r.payload).leaseId));
             return { ok: true, data: null };
@@ -1640,6 +1651,23 @@ var BookmateGas = (() => {
             const p = object(r.payload);
             return { ok: true, data: syncPresence(visitorIdentity(p), { ...p, reading: false, bookTitle: "" }, true) };
           }
+          if (r.action === "auth.enter") {
+            const sid = student(object(r.payload).studentId);
+            limitRequests([[sid === reserved ? "operator-login" : "login", sid === reserved ? 15 : 90]]);
+          }
+          if (VISITOR_WRITE_ACTIONS.has(r.action)) {
+            const visitor = visitorIdentity(object(r.payload));
+            limitRequests([["visitor-write", 240], [visitor.studentId, 30]]);
+          }
+          if (VISITOR_READ_ACTIONS.has(r.action)) {
+            const p = object(r.payload ?? {});
+            const limits = [r.action === "visitor.photo" ? ["visitor-photo", 600] : ["visitor-read", 360]];
+            if (p.visitorKey !== void 0) limits.push(["read:" + visitorIdentity(p).studentId, 60]);
+            limitRequests(limits);
+          }
+          const trackKey = r.action === "visitor.track" ? "bookmate-visit:" + visitorIdentity(object(r.payload)).studentId + ":" + seoulDay(host.now()) : void 0;
+          if (trackKey && host.cacheGet(trackKey)) return { ok: true, data: null };
+          if (trackKey) limitRequests([["visitor-track", 180]]);
           const d = getDb();
           if (r.action === "visitor.likes" || r.action === "visitor.like") {
             const p = object(r.payload), visitor = visitorIdentity(p);
@@ -1654,9 +1682,9 @@ var BookmateGas = (() => {
             const p = object(r.payload ?? {});
             return { ok: true, data: publicLibrary(d, p.visitorKey === void 0 ? void 0 : visitorIdentity(p)) };
           }
-          ;
           if (r.action === "visitor.track") {
             if (recordVisitor(d, object(r.payload))) host.write(d);
+            host.cachePut(trackKey, "1", 21600);
             return { ok: true, data: null };
           }
           if (r.action === "visitor.session.patch") {
@@ -1671,7 +1699,8 @@ var BookmateGas = (() => {
           if (r.action === "visitor.guestbook.update" || r.action === "visitor.guestbook.delete") return { ok: true, data: changeVisitorGuest(d, object(r.payload), r.action === "visitor.guestbook.delete") };
           if (r.action === "visitor.post") return { ok: true, data: saveVisitorPost(d, object(r.payload)) };
           if (r.action === "visitor.guestbook") return { ok: true, data: visit(d, object(r.payload)) };
-          const actor = r.action === "auth.enter" ? void 0 : authenticate(d, r.token), data = publicResponse(d, dispatch(d, r, uploaded, deleted), actor);
+          const actor = r.action === "auth.enter" ? void 0 : authenticate(d, r.token);
+          const data = publicResponse(d, dispatch(d, r, uploaded, deleted), actor);
           if (["auth.leave", "auth.password", "member.update"].includes(r.action)) rotatePresenceEpoch();
           if (READ_ACTIONS.has(r.action)) return { ok: true, data: clone(data) };
           d.garbagePhotos = d.garbagePhotos.filter((photo) => {
@@ -1691,7 +1720,7 @@ var BookmateGas = (() => {
             }
           }
           return { ok: true, data: clone(data) };
-        });
+        }, presence ? 350 : 5e3);
       } catch (e) {
         for (const photo of uploaded) {
           try {
@@ -1729,6 +1758,8 @@ var BookmateGas = (() => {
     return { bookmate: bookmate2, setup_: setup_2, resetPassword_: resetPassword_2 };
   }
   var READ_ACTIONS = /* @__PURE__ */ new Set(["post.likes", "operator.visitors", "operator.members", "presence.sync", "auth.current", "member.list", "library.load", "library.shared", "marathon.list", "operator.load", "comments.list", "photo.get", "report.collect"]);
+  var VISITOR_WRITE_ACTIONS = /* @__PURE__ */ new Set(["visitor.like", "visitor.session.patch", "visitor.reading.save", "visitor.post", "visitor.post.update", "visitor.post.delete", "visitor.guestbook", "visitor.guestbook.update", "visitor.guestbook.delete"]);
+  var VISITOR_READ_ACTIONS = /* @__PURE__ */ new Set(["visitor.library", "visitor.likes", "visitor.reading", "visitor.marathon", "visitor.photo"]);
   var ACTIONS = /* @__PURE__ */ new Set(["visitor.post.update", "visitor.post.delete", "visitor.guestbook.update", "visitor.guestbook.delete", "presence.leave", "visitor.presence.leave", "library.session.patch", "visitor.session.patch", "visitor.photo", "post.likes", "post.like", "visitor.likes", "visitor.like", "operator.visitors", "visitor.track", "visitor.reading", "visitor.reading.save", "visitor.post", "visitor.marathon", "visitor.library", "visitor.guestbook", "visitor.presence", "operator.deleteMember", "operator.setMemberDeleted", "operator.members", "operator.allowStudents", "operator.removeAllowed", "operator.issueReset", "presence.sync", "invite.issue", "auth.enter", "auth.current", "auth.leave", "auth.password", "member.update", "member.list", "library.load", "library.shared", "marathon.list", "library.save", "operator.load", "operator.save", "cohort.join", "comments.list", "comments.add", "comments.remove", "comments.removeForPost", "photo.get", "report.collect"]);
   function photoMime(bytes) {
     if (bytes.length >= 8 && [137, 80, 78, 71, 13, 10, 26, 10].every((v, i) => bytes[i] === v)) return "image/png";
@@ -1846,9 +1877,9 @@ var BookmateGas = (() => {
         return new Uint8Array(values);
       },
       assertOwner: owner_,
-      withLock: (fn) => {
+      withLock: (fn, waitMs = 3e4) => {
         const lock = LockService.getScriptLock();
-        if (!lock.tryLock(3e4)) throw Error("Server busy");
+        if (!lock.tryLock(waitMs)) throw new RpcError("BUSY", "\uC811\uC18D\uC774 \uB9CE\uC544\uC694. \uC7A0\uC2DC \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD574 \uC8FC\uC138\uC694.");
         try {
           return fn();
         } finally {

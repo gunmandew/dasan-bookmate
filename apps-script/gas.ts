@@ -1,4 +1,4 @@
-import {createBookmateBackend,type BackendHost,type Database,passwordCrypto} from './backend';
+import {createBookmateBackend,type BackendHost,type Database,passwordCrypto,RpcError} from './backend';
 // Apps Script globals are provided by the V8 runtime, never by the browser bundle.
 declare const SpreadsheetApp:any,Sheets:any,PropertiesService:any,Session:any,LockService:any,Utilities:any,CacheService:any,DriveApp:any,HtmlService:any,ScriptApp:any,ContentService:any;
 const TABLES=['members','allowedStudents','invites','failures','personal','posts','postLikes','guestbook','comments','requests','garbagePhotos','settings','tokens'] as const;
@@ -76,7 +76,7 @@ export function createGasHost_():BackendHost{
  now:()=>Date.now(),crypto:passwordCrypto,
  randomBytes:n=>{const values:number[]=[];while(values.length<n){const uuid=Utilities.getUuid().replace(/-/g,'');for(let i=0;i<uuid.length&&values.length<n;i+=2)values.push(parseInt(uuid.slice(i,i+2),16))}return new Uint8Array(values)},
  assertOwner:owner_,
- withLock:fn=>{const lock=LockService.getScriptLock();if(!lock.tryLock(30000))throw Error('Server busy');try{return fn()}finally{lock.releaseLock()}},
+ withLock:(fn,waitMs=30000)=>{const lock=LockService.getScriptLock();if(!lock.tryLock(waitMs))throw new RpcError('BUSY','접속이 많아요. 잠시 뒤 다시 시도해 주세요.');try{return fn()}finally{lock.releaseLock()}},
  read:()=>{
   spreadsheetId??=properties_().getProperty(KEYS.sheet);
   if(!spreadsheetId)return null;
