@@ -10,6 +10,12 @@ test('book memos open in page order and remember the reading limit',async({page}
  const openMemos=()=>page.getByRole('button',{name:'책 속 메모',exact:true}).click();
  await openMemos();
  await expect(page.locator('.memo-note')).toHaveCount(20);
+ const heart=page.getByTestId('memo-page-1').getByRole('button',{name:'좋아요'});
+ await heart.click();
+ await expect(heart).toHaveAttribute('aria-pressed','true');
+ await expect(heart).toHaveText('1');
+ await heart.click();
+ await expect(heart).toHaveText('0');
  const groups=page.getByTestId(/^memo-page-/);
  expect(await groups.evaluateAll(els=>els.map(el=>el.getAttribute('data-testid')))).toEqual(Array.from({length:20},(_,i)=>'memo-page-'+(i+1)));
  await expect(page.getByRole('button',{name:/랜덤 6개 보기|다른 메모 보기|전체 메모 보기/})).toHaveCount(0);
@@ -26,3 +32,4 @@ test('book memos open in page order and remember the reading limit',async({page}
  await limit.fill('');
  await expect(page.locator('.memo-note')).toHaveCount(20);
 });
+

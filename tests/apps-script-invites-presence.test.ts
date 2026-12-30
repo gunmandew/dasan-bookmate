@@ -167,6 +167,21 @@ it('counts one reaction per visitor or account, and excludes private posts from 
  expect(rpc('visitor.likes',{visitorKey}).data).toEqual({public:{count:1,liked:false}});
  expect(rpc('post.likes',{},student.token).data).toEqual({public:{count:1,liked:true}});
 });
+it('shares memo likes between visitors and members while keeping private memos hidden from visitors',()=>{
+ const {rpc,op,enter}=fixture();
+ const {state}=rpc('library.load',{},op.token).data;
+ const memo={id:'memo',type:'memo',week:1,title:'',body:'감상',pageNumber:12,bookTitle:'책',publicNotice:true};
+ expect(rpc('library.save',{personal:state,expectedRevision:0,posts:{put:[memo,{...memo,id:'hidden',publicNotice:false}]}},op.token).ok).toBe(true);
+ const visitorKey='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa';
+ const like={postId:memo.id,liked:true};
+ expect(rpc('visitor.like',{visitorKey,...like}).data).toEqual({count:1,liked:true});
+ expect(rpc('visitor.like',{visitorKey,...like}).data.count).toBe(1);
+ expect(rpc('visitor.like',{visitorKey,...like,postId:'hidden'}).error.code).toBe('NOT_FOUND');
+ const reader=enter('123','Reader');
+ expect(rpc('post.like',like,reader.token).data.count).toBe(2);
+ expect(rpc('visitor.likes',{visitorKey}).data.memo).toEqual({count:2,liked:true});
+ expect(rpc('visitor.like',{visitorKey,...like,liked:false}).data.count).toBe(1);
+});
 it('uploads a visitor session, publishes only its totals, and counts distinct visiting browsers',()=>{
  const {rpc,now}=fixture();
  const time=Date.parse('2026-12-14T02:00:00Z');
@@ -387,3 +402,4 @@ it('suppresses idle book titles and invalidates cached presence authentication a
 it('bounds auth tickets to session expiry and reauthenticates after a short ticket expires',()=>{const {host,rpc,enter,now}=fixture();const a=enter('123','Alice');const db=host.inspect()!;db.tokens.find(t=>t.studentId==='123')!.expiresAt=1_001_000;host.write(db);const p={x:1,z:2,yaw:0,color:'#344d81',seatId:null,reading:false,bookTitle:''};expect(rpc('presence.sync',p,a.token).ok).toBe(true);now(1_001_001);expect(rpc('presence.sync',p,a.token).error?.code).toBe('AUTH_EXPIRED')});
 it('does not let rejected unauthenticated mutations invalidate presence auth cache epochs',()=>{const {rpc,host,enter}=fixture();const a=enter('123','Alice'),p={x:1,z:2,yaw:0,color:'#344d81',seatId:null,reading:false,bookTitle:''};rpc('presence.sync',p,a.token);const epoch=host.cacheGet('bookmate-presence-epoch');expect(rpc('auth.leave').error?.code).toBe('AUTH_EXPIRED');expect(host.cacheGet('bookmate-presence-epoch')).toBe(epoch);expect(rpc('auth.password',{oldPassword:'wrong888',newPassword:'newpass8'},a.token).error?.code).toBe('AUTH_INVALID');expect(host.cacheGet('bookmate-presence-epoch')).toBe(epoch)});
 it('uses private entropy for opaque IDs even for legacy authors without account rows',()=>{const {host,rpc,enter}=fixture();const a=enter('123','Alice');const db=host.inspect()!;db.posts.push({id:'legacy',owner:'local',ownerId:'999',author:'Legacy',week:1,type:'reading',title:'Title',body:'Text',createdAt:1,revision:1});host.write(db);const foreign=rpc('library.shared',{},a.token).data.posts[0].ownerId;expect(foreign).not.toBe('999');expect(foreign).not.toBe(passwordCrypto.hash('legacy-public:'+db.members[0].publicId+':999').slice(0,32))});
+

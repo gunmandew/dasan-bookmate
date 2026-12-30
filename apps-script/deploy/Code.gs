@@ -1488,7 +1488,7 @@ var BookmateGas = (() => {
       return !visited || wrote && !written;
     }
     function likedPost(post, visitor) {
-      return post.type !== "memo" && post.owner !== "sample" && (!visitor || post.publicNotice !== false);
+      return post.owner !== "sample" && (!visitor || post.publicNotice !== false);
     }
     function voterId(d, m) {
       const account = d.members.find((account2) => account2.studentId === m.studentId);
@@ -2063,3 +2063,4 @@ function setupBookmate_(){return BookmateGas.setup_()}
 function resetStudentPassword_(){return BookmateGas.resetPassword_()}
 function initializeBookmate(){return setupBookmate_()}
 function resetStudentPassword(){return resetStudentPassword_()}
+
