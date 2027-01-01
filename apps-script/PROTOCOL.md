@@ -28,3 +28,12 @@ Storage: private Google Sheet logical DB records, chunk JSON at <=35000 chars pe
 `posts.put[].photoUpload={base64,mime}` attaches a verified compressed raster <=1MiB. `clearPhoto:true` removes it; omission preserves the old photo. Stored Post exposes only photoId (private Drive), never base64 or transient flags. A foreign photoId cannot be attached. Replacement/deletion cleanup follows metadata commit; failed uploads roll back. `photo.get` resolves live post and comment photos only after auth. Client reuses canonical acknowledged rows to avoid uploading a draft again. Local mode uses validated photoDataUrl.
 
 `marathon.list {}` is authenticated and read-only: `{rows:[{id,nickname,koriId?,seconds,isMe}],startDay,endDay,asOf}`. Operators excluded, opaque IDs for peers, no raw student ID/session details. Seoul Monday-Sunday totals; active session capped at last persisted checkpoint. Fetch on panel mount only. Guest authors are resolved to current member nickname/name on read without rewriting old snapshots.
+# 공개 글의 방문자 댓글
+
+`visitor.comments.list` (`postId`, `visitorKey`), `visitor.comments.add` (`postId`, `visitorKey`, `nickname`, `body`, `requestId`, 선택 `photo`), `visitor.comments.remove` (`id`, `visitorKey`)는 로그인 토큰 없이 호출할 수 있습니다. 기존 영구 방문자 키를 사용하며 쓰기/읽기 속도 제한이 적용됩니다.
+
+원글이 현재 공개 상태(`owner !== 'sample' && publicNotice !== false`)이고 메모가 아닐 때만 접근할 수 있습니다. 비공개 또는 삭제된 원글은 `NOT_FOUND`, 메모는 `FORBIDDEN`, 보관 기수의 쓰기는 `ARCHIVED`로 거절합니다. 삭제는 해당 방문자 브라우저가 작성한 댓글에만 허용합니다. 회원용 `comments.*`와 `photo.get`은 기존 인증을 유지합니다.
+
+방문자에게 반환하는 댓글은 `id`, `postId`, `author`, `body`, `createdAt`, 선택 `photoId`, `visitorOwned`입니다. 내부 작성자 ID/학번은 제외합니다. 댓글 사진은 `visitor.photo`로 읽으며 매번 원글의 공개 여부를 확인합니다. 공개 글을 비공개로 전환하면 댓글 사진도 방문자에게 제공하지 않습니다.
+
+`comments.add`와 같은 방식으로 `requestId`를 유지하여 재시도합니다. 동일 작성자/요청 ID/내용은 같은 댓글을 반환하며, 다른 내용 또는 이미 삭제된 댓글의 재시도는 `CONFLICT`입니다. 기존 사진 검증과 업로드 실패 시 정리 동작도 동일합니다.
